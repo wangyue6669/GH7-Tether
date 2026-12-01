@@ -1,0 +1,156 @@
+{
+  "status": "UNAPPROVED_TEMPLATE_EXPIRED_NOT_HARDWARE_PERMISSION",
+  "expectedHostID": "REPLACE_WITH_HOST_ID",
+  "expectedModel": "DC-GH7",
+  "expectedFirmware": "1.8",
+  "expectedSerial": "000000000000000000XFR2409230005",
+  "authorizationNote": "UNAPPROVED_TEMPLATE_REQUIRES_SEPARATE_SIGNED_HUMAN_APPROVAL",
+  "expiresAt": "2026-11-25T00:00:00Z",
+  "totalSubmissionSeconds": 30,
+  "maxOrdinaryExchanges": 24,
+  "timeWindowMs": 10000,
+  "stopOnFirstFrame": true,
+  "id": "109a2c36-7f33-46c3-af54-f9587910b67e",
+  "plan": "mac-m3-e6-recipe-v1",
+  "experiment": "E6",
+  "steps": [
+    {
+      "opcodeHex": "1002",
+      "parameters": [
+        1
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "1001",
+      "parameters": [],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "1004",
+      "parameters": [],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9102",
+      "parameters": [
+        65537
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103825
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9705",
+      "parameters": [
+        2147811569
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103824
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9705",
+      "parameters": [
+        2147811568
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9706",
+      "parameters": [],
+      "outPayloadHex": "",
+      "delayBeforeMs": 426,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false,
+      "delayAnchor": "latest-stream-start"
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103825
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": true
+    },
+    {
+      "opcodeHex": "9705",
+      "parameters": [
+        2147811569
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": true
+    }
+  ]
+}

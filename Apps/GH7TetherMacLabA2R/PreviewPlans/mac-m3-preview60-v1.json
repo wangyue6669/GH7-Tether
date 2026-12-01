@@ -1,0 +1,19 @@
+{
+  "status": "UNAPPROVED_TEMPLATE_EXPIRED_NOT_HARDWARE_PERMISSION",
+  "expectedHostID": "REPLACE_WITH_HOST_ID",
+  "expectedModel": "DC-GH7",
+  "expectedFirmware": "1.8",
+  "expectedSerial": "000000000000000000XFR2409230005",
+  "authorizationNote": "UNAPPROVED_TEMPLATE_REQUIRES_SEPARATE_SIGNED_HUMAN_APPROVAL",
+  "expiresAt": "2026-11-25T00:00:00Z",
+  "coldStartEvidenceSHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "id": "8E37A5D8-6BDE-4F4B-9320-6C97E3B56601",
+  "plan": "mac-m3-preview60-v1",
+  "policy": {
+    "durationSeconds": 60,
+    "maximumRequests": 600,
+    "minimumRequestInterval": 0.1,
+    "maximumConsecutiveSoftFailures": 10,
+    "maximumSoftFailureSeconds": 2
+  }
+}

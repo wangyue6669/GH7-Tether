@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>GH7FlowPlaybackProbe</string>
+    <key>CFBundleIdentifier</key><string>com.seven.gh7tether.flowplaybackprobe</string>
+    <key>CFBundleName</key><string>GH7 Flow Playback Probe</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>3.3</string>
+    <key>CFBundleVersion</key><string>6</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSCameraUsageDescription</key><string>显式启动回放探针时，通过 USB 读取 GH7 机内回放流，并将有限样本保存到本机诊断目录。</string>
+</dict>
+</plist>

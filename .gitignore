@@ -1,0 +1,31 @@
+# macOS / Xcode / SwiftPM
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.app/
+*.ipa
+*.dSYM/
+*.mobileprovision
+*.p12
+*.cer
+
+# Android / Gradle
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Local scratch & captures
+dist/
+*.log
+*.mov
+*.mp4
+*.wav

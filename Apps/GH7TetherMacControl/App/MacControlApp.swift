@@ -1,0 +1,211 @@
+import AppKit
+import Combine
+import GH7MacControlKit
+import SwiftUI
+
+@main enum MacControlEntry {
+    @MainActor static func main() {
+        let arguments = CommandLine.arguments
+        let showcase = arguments.firstIndex(of: "--offline-ui-showcase")
+        guard showcase != nil || arguments.contains("--offline-app-audit") else {
+            if !arguments.contains("--offline"),
+               ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] != "1" {
+                UserDefaults.standard.removeObject(forKey: "gh7FrameInterpolation")
+            }
+            MacControlApp.main()
+            return
+        }
+        if let showcase,
+           !arguments.indices.contains(showcase + 1) || arguments[showcase + 1].hasPrefix("--") {
+            fputs("Usage: GH7TetherMacControl --offline-ui-showcase <output-dir>\n", stderr)
+            exit(2)
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                if let showcase {
+                    let requested = URL(fileURLWithPath: arguments[showcase + 1], isDirectory: true)
+                    let folder = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("GH7MacControl-showcase-\(UUID())", isDirectory: true)
+                    let output = folder.appendingPathComponent(requested.lastPathComponent, isDirectory: true)
+                    try await ControlShowcase.run(output: output)
+                } else {
+                    try ControlAppAudit.run()
+                }
+                exit(0)
+            } catch {
+                let failure = showcase == nil ? "OFFLINE_APP_AUDIT_FAILED" : "OFFLINE_UI_SHOWCASE_FAILED"
+                fputs("\(failure): \(String(reflecting: error))\n", stderr)
+                exit(1)
+            }
+        }
+        app.run()
+    }
+}
+
+struct MacControlApp: App {
+    @NSApplicationDelegateAdaptor(ControlWindowLifecycle.self) private var lifecycle
+    @State private var monitorWindowVisible = true
+
+    var body: some Scene {
+        Window("GH7 控制台", id: "control") {
+            ControlView(session: lifecycle.session, offline: CommandLine.arguments.contains("--offline") ||
+                    ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] == "1",
+                        bootReplay: lifecycle.bootReplay.eraseToAnyPublisher(),
+                        proxyRecorder: lifecycle.proxyRecorder, displayWakeLock: lifecycle.displayWakeLock)
+                .environment(\.gh7MonitorWindowVisible, monitorWindowVisible)
+                .background(WindowAttachment(lifecycle: lifecycle, visible: $monitorWindowVisible))
+        }
+        .defaultSize(width: CinemaMonitorWidth.defaultWindow, height: 840)
+        .commands {
+            CommandGroup(after: .toolbar) {
+                ReplayBootItem(session: lifecycle.session) { lifecycle.bootReplay.send(()) }
+                SafeDisconnectItem(session: lifecycle.session)
+            }
+        }
+    }
+}
+
+private struct SafeDisconnectItem: View {
+    @ObservedObject var session: GH7MacControlSession
+
+    var body: some View {
+        Button("安全断开 GH7") { session.disconnect() }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(session.phase == .disconnected || session.phase == .disconnecting)
+    }
+}
+
+private struct ReplayBootItem: View {
+    @ObservedObject var session: GH7MacControlSession
+    let replay: () -> Void
+
+    var body: some View {
+        Button("重播开机动画", action: replay)
+            .keyboardShortcut("b", modifiers: [.command, .shift])
+            .disabled(session.recordingStartedAt != nil)
+    }
+}
+
+@MainActor final class ControlWindowLifecycle: NSObject, NSApplicationDelegate {
+    let session = GH7MacControlSession()
+    let bootReplay = PassthroughSubject<Void, Never>()
+    let displayWakeLock = CinemaDisplayWakeLock()
+    let proxyRecorder = CinemaProxyRecorder(automaticCleanup: !CommandLine.arguments.contains("--offline"))
+    private var terminating = false
+    private var closing = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if session.canExit { return .terminateNow }
+        if !terminating {
+            terminating = true
+            session.disconnect { [weak self] confirmed in
+                self?.terminating = false
+                sender.reply(toApplicationShouldTerminate: confirmed)
+            }
+        }
+        return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        session.flowPlayback.clearLibrary()
+        displayWakeLock.update(false)
+        proxyRecorder.clearOnExit()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if session.canExit { return true }
+        if !closing {
+            closing = true
+            session.disconnect { [weak self, weak sender] confirmed in
+                self?.closing = false
+                if confirmed { sender?.performClose(nil) }
+            }
+        }
+        return false
+    }
+}
+
+private struct WindowAttachment: NSViewRepresentable {
+    let lifecycle: ControlWindowLifecycle
+    @Binding var visible: Bool
+
+    func makeNSView(context: Context) -> Attachment {
+        let view = Attachment()
+        view.lifecycle = lifecycle
+        view.visibility = $visible
+        return view
+    }
+
+    func updateNSView(_ view: Attachment, context: Context) {
+        view.lifecycle = lifecycle
+        view.visibility = $visible
+        view.attachWindow()
+    }
+
+    static func dismantleNSView(_ view: Attachment, coordinator: Void) {
+        view.detachWindow()
+    }
+
+    final class Attachment: NSView {
+        weak var lifecycle: ControlWindowLifecycle?
+        var visibility: Binding<Bool>?
+        private weak var attachedWindow: NSWindow?
+        private var closeProxy: CinemaWindowDelegateProxy?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attachWindow()
+        }
+
+        func attachWindow() {
+            guard let window else { detachWindow(); return }
+            if attachedWindow !== window {
+                detachWindow()
+                attachedWindow = window
+                closeProxy = CinemaWindowDelegateProxy { [weak self] sender in
+                    self?.lifecycle?.windowShouldClose(sender) ?? true
+                }
+                let center = NotificationCenter.default
+                for name in [NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+                             NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification] {
+                    center.addObserver(self, selector: #selector(visibilityChanged(_:)), name: name, object: window)
+                }
+                for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+                    center.addObserver(self, selector: #selector(visibilityChanged(_:)), name: name, object: NSApp)
+                }
+                scheduleVisibilityUpdate(closing: false)
+            }
+            if let closeProxy, window.delegate !== closeProxy {
+                closeProxy.original = window.delegate
+                window.delegate = closeProxy
+            }
+        }
+
+        func detachWindow() {
+            NotificationCenter.default.removeObserver(self)
+            if let window = attachedWindow, let closeProxy, window.delegate === closeProxy {
+                window.delegate = closeProxy.original
+            }
+            attachedWindow = nil
+            closeProxy = nil
+        }
+
+        @objc private func visibilityChanged(_ note: Notification) {
+            scheduleVisibilityUpdate(closing: note.name == NSWindow.willCloseNotification)
+        }
+
+        private func scheduleVisibilityUpdate(closing: Bool) {
+            guard let window = attachedWindow else { return }
+            Task { @MainActor [weak self, weak window] in
+                guard let self, let window, self.attachedWindow === window else { return }
+                // Key-window changes and SwiftUI scenePhase do not stop a visible monitor.
+                let visible = !closing && window.isVisible && !window.isMiniaturized && !NSApp.isHidden
+                if self.visibility?.wrappedValue != visible { self.visibility?.wrappedValue = visible }
+            }
+        }
+    }
+}

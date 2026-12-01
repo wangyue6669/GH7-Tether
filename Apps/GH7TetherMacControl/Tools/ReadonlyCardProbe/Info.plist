@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>GH7ReadOnlyCardProbe</string>
+    <key>CFBundleIdentifier</key><string>com.seven.gh7tether.cardprobe</string>
+    <key>CFBundleName</key><string>GH7 Read-Only Card Probe</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>12</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSCameraUsageDescription</key><string>仅在显式启动阶段 12A 探针时，读取 Panasonic GH7 卡片元数据、缩略图及少量媒体字节。</string>
+</dict>
+</plist>

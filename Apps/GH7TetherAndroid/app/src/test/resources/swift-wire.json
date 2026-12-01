@@ -1,0 +1,357 @@
+{
+  "commands" : [
+    {
+      "refresh" : {
+
+      }
+    },
+    {
+      "write" : {
+        "parameter" : 33554465,
+        "value" : 4294967295
+      }
+    },
+    {
+      "menu" : {
+        "_0" : true
+      }
+    },
+    {
+      "touch" : {
+        "x" : 0,
+        "y" : 999
+      }
+    },
+    {
+      "touchAF" : {
+        "x" : 555,
+        "y" : 123
+      }
+    },
+    {
+      "afOneshot" : {
+
+      }
+    },
+    {
+      "focus" : {
+        "_0" : 4
+      }
+    },
+    {
+      "setRecordingFormat" : {
+        "_0" : 6
+      }
+    },
+    {
+      "setRecordingQuality" : {
+        "_0" : 140
+      }
+    },
+    {
+      "setRecordingFrameRateFilter" : {
+        "_0" : 4294967295
+      }
+    },
+    {
+      "record" : {
+        "_0" : false
+      }
+    },
+    {
+      "capturePhoto" : {
+
+      }
+    }
+  ],
+  "helloRx" : {
+    "kind" : "iphone",
+    "name" : "PMW110",
+    "role" : "receiver",
+    "version" : 1
+  },
+  "helloTx" : {
+    "cameraModel" : "DC-GH7",
+    "format" : "4K · 29.97p",
+    "kind" : "mac",
+    "name" : "摄影棚 · GH7",
+    "role" : "transmitter",
+    "version" : 1
+  },
+  "permissions" : [
+    "monitor",
+    "master"
+  ],
+  "snapshot" : {
+    "audioLevel" : {
+      "leftLevel" : 18,
+      "leftPeak" : 22,
+      "rightLevel" : 16,
+      "rightPeak" : 21
+    },
+    "body" : {
+      "batteryPercent" : 88,
+      "elapsedRaw" : 83,
+      "focusBar" : 42,
+      "remainingRaw" : 4963,
+      "stateRaw" : 3
+    },
+    "canChangeRecordingFormat" : true,
+    "capabilities" : [
+      33554497,
+      {
+        "choices" : [
+          14,
+          18,
+          20,
+          24,
+          28,
+          35,
+          40,
+          48,
+          56,
+          80,
+          110
+        ],
+        "current" : 28
+      },
+      33554484,
+      {
+        "choices" : [
+          9000,
+          12000,
+          14400,
+          17280,
+          18000,
+          21600,
+          23040,
+          27000,
+          35700
+        ],
+        "current" : 18000
+      },
+      33554513,
+      {
+        "choices" : [
+          2,
+          4,
+          32776,
+          32784,
+          32785
+        ],
+        "current" : 32784
+      },
+      33554465,
+      {
+        "choices" : [
+          4294967295,
+          100,
+          200,
+          400,
+          500,
+          640,
+          800,
+          1000,
+          1600,
+          3200,
+          6400
+        ],
+        "current" : 640
+      },
+      33554514,
+      {
+        "choices" : [
+          3200,
+          4300,
+          5000,
+          5400,
+          5600,
+          6000,
+          6500,
+          7200
+        ],
+        "current" : 5600
+      }
+    ],
+    "error" : "fixture",
+    "firmware" : "1.8",
+    "fps" : 30,
+    "jpegBytes" : 172832,
+    "menu" : true,
+    "model" : "DC-GH7",
+    "parameters" : [
+      33554465,
+      640,
+      33554513,
+      32784,
+      33554514,
+      5600,
+      33554497,
+      28,
+      33554484,
+      18000
+    ],
+    "recordingCatalog" : {
+      "allowedQualityIDs" : [
+        140,
+        141,
+        142,
+        143,
+        144,
+        145,
+        146
+      ],
+      "availableFormatCodes" : [
+        3,
+        2,
+        6,
+        7
+      ],
+      "currentFormatCode" : 3,
+      "currentQualityID" : 140,
+      "entries" : [
+        {
+          "bitrateMbps" : 200,
+          "cfexpress" : true,
+          "compressionBits" : 4368,
+          "hlg" : true,
+          "id" : 140,
+          "pixelsCode" : 0,
+          "rateRaw" : 2147486645,
+          "resolution" : {
+            "height" : 2160,
+            "width" : 3840
+          },
+          "sd" : true,
+          "slowAndQuick" : false,
+          "ssd" : false,
+          "vfr" : false
+        },
+        {
+          "bitrateMbps" : 800,
+          "cfexpress" : true,
+          "compressionBits" : 4352,
+          "hlg" : false,
+          "id" : 141,
+          "pixelsCode" : 0,
+          "rateRaw" : 2147486645,
+          "resolution" : {
+            "height" : 2160,
+            "width" : 3840
+          },
+          "sd" : false,
+          "slowAndQuick" : false,
+          "ssd" : false,
+          "vfr" : true
+        },
+        {
+          "bitrateMbps" : 150,
+          "cfexpress" : true,
+          "compressionBits" : 272,
+          "hlg" : false,
+          "id" : 142,
+          "pixelsCode" : 0,
+          "rateRaw" : 2147486645,
+          "resolution" : {
+            "height" : 2160,
+            "width" : 3840
+          },
+          "sd" : true,
+          "slowAndQuick" : false,
+          "ssd" : false,
+          "vfr" : false
+        },
+        {
+          "bitrateMbps" : 1907,
+          "cfexpress" : true,
+          "compressionBits" : 4416,
+          "hlg" : false,
+          "id" : 143,
+          "pixelsCode" : 0,
+          "rateRaw" : 2147486645,
+          "resolution" : {
+            "height" : 2160,
+            "width" : 3840
+          },
+          "sd" : false,
+          "slowAndQuick" : true,
+          "ssd" : true,
+          "vfr" : false
+        },
+        {
+          "bitrateMbps" : 300,
+          "cfexpress" : true,
+          "compressionBits" : 4368,
+          "hlg" : false,
+          "id" : 144,
+          "pixelsCode" : 0,
+          "rateRaw" : 2147489642,
+          "resolution" : {
+            "height" : 2160,
+            "width" : 3840
+          },
+          "sd" : true,
+          "slowAndQuick" : false,
+          "ssd" : false,
+          "vfr" : false
+        },
+        {
+          "bitrateMbps" : 200,
+          "cfexpress" : true,
+          "compressionBits" : 4368,
+          "hlg" : false,
+          "id" : 145,
+          "pixelsCode" : 0,
+          "rateRaw" : 2147486645,
+          "resolution" : {
+            "height" : 2160,
+            "width" : 4096
+          },
+          "sd" : true,
+          "slowAndQuick" : false,
+          "ssd" : false,
+          "vfr" : false
+        },
+        {
+          "bitrateMbps" : 400,
+          "cfexpress" : true,
+          "compressionBits" : 4352,
+          "hlg" : false,
+          "id" : 146,
+          "pixelsCode" : 0,
+          "rateRaw" : 2147486645,
+          "resolution" : {
+            "height" : 4320,
+            "width" : 5760
+          },
+          "sd" : true,
+          "slowAndQuick" : false,
+          "ssd" : false,
+          "vfr" : false
+        }
+      ]
+    },
+    "recordingFilter" : {
+      "allowedFrameRateRaws" : [
+        2147486645,
+        2147489642,
+        4294967295
+      ],
+      "currentFrameRateRaw" : 2147486645
+    },
+    "recordingFormat" : {
+      "aspectBadge" : "16:9",
+      "bitrateMbps" : 200,
+      "fpsLabel" : "29.97",
+      "height" : 2160,
+      "isHLG" : true,
+      "resolutionBadge" : "4K",
+      "summary" : "4K · 29.97p · 4:2:2 10-bit LongGOP · 200 Mbps · HLG",
+      "width" : 3840
+    },
+    "recordingFormatNotice" : "格式已更新",
+    "recordingStart" : 817516800.125,
+    "switchingRecordingFormat" : false,
+    "videoShutterMode" : true
+  }
+}

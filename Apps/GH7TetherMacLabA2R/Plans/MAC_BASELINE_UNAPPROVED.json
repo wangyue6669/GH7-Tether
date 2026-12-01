@@ -1,0 +1,12 @@
+{
+  "id":"11111111-1111-1111-1111-111111111111",
+  "status":"UNAPPROVED",
+  "plan":"mac-baseline-single-frame-v1",
+  "expectedHostID":"REQUIRES_FRESH_MAC_IDENTITY",
+  "expectedModel":"DC-GH7",
+  "expectedFirmware":"1.8",
+  "expectedSerial":"000000000000000000XFR2409230005",
+  "authorizationNote":"TEMPLATE ONLY — NOT APPROVED, do not change to approve without independent human permission",
+  "expiresAt":"1970-01-01T00:00:00Z",
+  "totalSubmissionSeconds":30
+}

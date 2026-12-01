@@ -1,0 +1,7 @@
+import GH7TetherCore
+
+public typealias GH7CardMediaObject = GH7TetherCore.GH7CardMediaObject
+public typealias GH7CardMediaKind = GH7TetherCore.GH7CardMediaKind
+public typealias GH7CardMediaFilter = GH7TetherCore.GH7CardMediaFilter
+public typealias GH7CardBrowsePhase = GH7TetherCore.GH7CardBrowsePhase
+public typealias GH7CardDownloadProgress = GH7TetherCore.GH7CardDownloadProgress

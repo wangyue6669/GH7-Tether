@@ -1,0 +1,105 @@
+{
+  "status": "UNAPPROVED_TEMPLATE_EXPIRED_NOT_HARDWARE_PERMISSION",
+  "expectedHostID": "REPLACE_WITH_HOST_ID",
+  "expectedModel": "DC-GH7",
+  "expectedFirmware": "1.8",
+  "expectedSerial": "000000000000000000XFR2409230005",
+  "authorizationNote": "UNAPPROVED_TEMPLATE_REQUIRES_SEPARATE_SIGNED_HUMAN_APPROVAL",
+  "expiresAt": "2026-11-25T00:00:00Z",
+  "totalSubmissionSeconds": 30,
+  "maxOrdinaryExchanges": 24,
+  "timeWindowMs": 10000,
+  "stopOnFirstFrame": true,
+  "id": "bf5e60d5-983e-415c-9fe3-fe032f56cec1",
+  "plan": "mac-m3-e3-recipe-v1",
+  "experiment": "E3",
+  "steps": [
+    {
+      "opcodeHex": "1001",
+      "parameters": [],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103825
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9705",
+      "parameters": [
+        2147811569
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103824
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9706",
+      "parameters": [],
+      "outPayloadHex": "",
+      "delayBeforeMs": 200,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103825
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": true
+    },
+    {
+      "opcodeHex": "9705",
+      "parameters": [
+        2147811569
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": true
+    }
+  ]
+}

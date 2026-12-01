@@ -1,0 +1,10 @@
+{
+  "status": "UNAPPROVED_DESIGN_TEMPLATE_NOT_EXECUTABLE_NOT_HARDWARE_PERMISSION",
+  "plan": "mac-m3-preview3cycles-v1",
+  "expiresAt": "2026-11-25T00:00:00Z",
+  "designOnly": true,
+  "cycles": 3,
+  "perCycle": "cold start camera; restart Mac Lab app; execute independently signed mac-m3-preview60-v1; verify cleanup pair and full close before next cycle",
+  "independentApprovalPerCycle": true,
+  "notes": "Three cycles are three separate one-shot approvals/nonces. There is no automatic rerun and no persistent camera lease."
+}

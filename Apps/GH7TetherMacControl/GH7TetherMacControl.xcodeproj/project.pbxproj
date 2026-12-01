@@ -1,0 +1,595 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0AE404C7B6754E2DAEF02783 /* CinemaWindowPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11EB0600102148A9B2285F35; };
+		7A85E5E51B9547E387BC15EB /* CinemaAudioMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62B1441D37BE4DFFB5416A68; };
+		83FC312E3A7A402A91C521A0 /* CinemaMonitorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8CF33E57D5E4FCBB3226AB4; };
+		951C88A0B6654949BE097B7A /* CinemaOpticalRevealView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE91C3D77BA24125901C8F0C; };
+		AE23D09AF8ED46D5BBABFDEF /* GH7FlowPlaybackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35B5FDF42314AE3B8894695; };
+		6244C200D063CC19A11EE001 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 6244C200D063CC19A11EE002 /* AppIcon.icns */; };
+		090ADE5C318EC84F57747F35 /* request-11-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 948B9D0E8D1B2AE3C6CB2ECE /* request-11-inData.bin */; };
+		0BD49C052D2CEA24DCA3A7CA /* request-9-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 161ED3A3722158119DE13F30 /* request-9-inData.bin */; };
+		0F08D8D3BB8E3DC7A7C8B9D6 /* MenuGenieSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53AB9E5644B84DF1B43C59E1 /* MenuGenieSnapshot.swift */; };
+		2424F0EE2022864978C8AEA3 /* CinemaExposureDial.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDEF8C438F08652DD999D1C8 /* CinemaExposureDial.swift */; };
+		2703A96175EE81C8AB48FA42 /* CinemaPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1D7ACC1C4654772A40DAC78 /* CinemaPresentation.swift */; };
+		2FF4CD42F33A4563C7ADF58F /* CinemaGateTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84D4D5A35BC53DD7DC821334 /* CinemaGateTransition.swift */; };
+		346ECD2AF5A39596A87D3BB5 /* ControlAppAudit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E86FCC66D9A2BE68264F589 /* ControlAppAudit.swift */; };
+		36104E35A0AC17A00C09FA71 /* WirelessCapsuleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E44E205F44BCF3CB1804C6A8 /* WirelessCapsuleView.swift */; };
+		36C56F4A0561CE0E53901E40 /* gh7-15ar-wire.json in Resources */ = {isa = PBXBuildFile; fileRef = BFD8929E7BB52A273D6F5015 /* gh7-15ar-wire.json */; };
+		3E640298B27C9BACB1D75AE9 /* request-13-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 2D5C1233D904CCC94F946851 /* request-13-inData.bin */; };
+		40E8C5417A275699F2A893C8 /* LaserTallyOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9862B808A6D51AF22D80852 /* LaserTallyOverlay.swift */; };
+		4A46A5C3B22DDA4142BE2671 /* request-7-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 6CC63546791F1E48A58722C7 /* request-7-inData.bin */; };
+		4F05CFE20BF41B38D78DDC2D /* CinemaMenuTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8119D93BAFFF9DDF758C94B6 /* CinemaMenuTransition.swift */; };
+		552559BFC0D75C22AB1C29EA /* CinemaActionRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B6E66EB59838B2E1B6B8E6 /* CinemaActionRail.swift */; };
+		5A34C8E3DEB2F03068327C1B /* CinemaBootSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47DE7AE194618A3B3063F5F1 /* CinemaBootSplashView.swift */; };
+		5F0E3A3306D94CF733A9F350 /* DiagnosticsDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9828D6E9F685BC914B1258EC /* DiagnosticsDrawer.swift */; };
+		7E61420AD56B836F44443210 /* RecordingFormatSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96F9D0F00DBFE5168B8546FC /* RecordingFormatSheet.swift */; };
+		8BCBB82E73D56934DF06A48C /* MenuRetinaEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 013114C42BCE5A4BA11067C6 /* MenuRetinaEnhancer.swift */; };
+		9141CAA6E9EAB43FA163B990 /* CinemaStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 043548A0B599B9B4D9F451A4 /* CinemaStyle.swift */; };
+		9B686D1376E2ED3C42C9BCD3 /* CinemaHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30CAC6A4A1E59354C1CE1EB6 /* CinemaHUD.swift */; };
+		9B686D1376E2ED3C42C9BCD4 /* GH7WorkflowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30CAC6A4A1E59354C1CE1EB7 /* GH7WorkflowViews.swift */; };
+		9C3FD8E926BB8229BF19D65F /* declared-image.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A1A6EF4636CC805E0F82F6DD /* declared-image.jpg */; };
+		9ED389E0FDD2059E93065E83 /* OpticalLoupeOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDE4EEA10F507D675343B779 /* OpticalLoupeOverlay.swift */; };
+		A214BB672C2C659DE75762AA /* CinemaHistogram.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F5C4079B5F64DD21C0F0F01 /* CinemaHistogram.swift */; };
+		A24921B5CFBADAE5F5E175A4 /* OpticalGauges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844B03F312436D5DCAABBD2D /* OpticalGauges.swift */; };
+		A6518F19FBE0EC3F4E8EC0C7 /* request-10-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = E0556FADAA9F02955A76979F /* request-10-inData.bin */; };
+		A9763CC50FF152015FE865FB /* WaveformScope.metal in Sources */ = {isa = PBXBuildFile; fileRef = 972AE53802B958EC5099FD13 /* WaveformScope.metal */; };
+		C470C8D436F94762BB9A2791 /* CinemaOpticalReveal.metal in Sources */ = {isa = PBXBuildFile; fileRef = F65A323A3B874ED4AC3260FD; };
+		AB16035BBA9980AA1A79FF55 /* CinemaMenuLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90C0D4AC990C92291B268EB0 /* CinemaMenuLayer.swift */; };
+		ABD8F5BE531CCCB60234FA15 /* FramingGuidesOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB1C6D8B8A9D79E3C2D04CD /* FramingGuidesOverlay.swift */; };
+		B276B429D75091D41D7E9805 /* request-8-declared-image.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 54BB0E649FA5D4800D22D8C1 /* request-8-declared-image.jpg */; };
+		BE95E551D118D48EF376FC79 /* CinemaBootTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D6F27B15EDB7544B97653B6 /* CinemaBootTimeline.swift */; };
+		C1B29F6627018072D49DC3DA /* ControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4FB033BF7D02C4023F7EA1A /* ControlView.swift */; };
+		C43BADF5B488B8E718B2ED10 /* request-19-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 0B4A3A3FCB5706574952C923 /* request-19-inData.bin */; };
+		C732EEDE342D0A9EB456651A /* ParameterDialBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFA6AC1D7CDABC03856CA084 /* ParameterDialBar.swift */; };
+		CA00DECA517629477FB24445 /* request-17-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = AF4435A79D3A75FB94C1B48F /* request-17-inData.bin */; };
+		CC2C5E9BAC3F6A24D5592307 /* MacStandbyUSBProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A05ADE9DAFDE452D1C94A5 /* MacStandbyUSBProbe.swift */; };
+		CE709FE3BB4622FA9A7B5EC5 /* FocusPeaking.metal in Sources */ = {isa = PBXBuildFile; fileRef = AB1F844DD9F902B2E26731F1 /* FocusPeaking.metal */; };
+		D07838CA448E33BDB85DED22 /* LiveHistogramView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA5FA44243470ACA42CE213B /* LiveHistogramView.swift */; };
+		D608045785CAAE92C7E07F6C /* request-21-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = CAF070247AC02F9F55C2A0AC /* request-21-inData.bin */; };
+		D6DD2E21D9DDAC7CE1FB4879 /* FocusRockerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28058EBFEF2F6925252431FC /* FocusRockerBar.swift */; };
+		D8950529346DBA826E342317 /* request-8-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3ADA10819FC2CF03E83D716E /* request-8-inData.bin */; };
+		DA7D081D7AA2FF2573C6CBFF /* ShutterCaptureOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5325E1906C386EB54F756D3F /* ShutterCaptureOverlay.swift */; };
+		DB20DDFCFDE9BE6028F6AA95 /* CinemaOptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DE89BFC5E13F80A130B2B08 /* CinemaOptics.swift */; };
+		DD87C0832F8D482C5AEBAA88 /* CinemaStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11AE0BC80E11E06101B6217D /* CinemaStage.swift */; };
+		E21B020EC58FF93B36FB556D /* MacControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D06FE20B005716D15B6A1630 /* MacControlApp.swift */; };
+		E813F8B8CBF364EA6BB9FA59 /* request-15-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 59A193757C84BA89242925B6 /* request-15-inData.bin */; };
+		EC13A47D9CB5B029100295AB /* GH7MacControlKit in Frameworks */ = {isa = PBXBuildFile; productRef = F086677A323C755FC10C095C /* GH7MacControlKit */; };
+		EDB2631E555C542D1C773C8C /* ControlShowcase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 327383356E2956E3CF2D3F72 /* ControlShowcase.swift */; };
+		EF42030C6A162790A6B723A2 /* MenuGenieEffect.metal in Sources */ = {isa = PBXBuildFile; fileRef = CD89A78FA7817C9CE5114A95 /* MenuGenieEffect.metal */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		11EB0600102148A9B2285F35 /* CinemaWindowPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Presentation/CinemaWindowPresentation.swift"; sourceTree = "SOURCE_ROOT"; };
+		62B1441D37BE4DFFB5416A68 /* CinemaAudioMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Presentation/CinemaAudioMeter.swift"; sourceTree = "SOURCE_ROOT"; };
+		C8CF33E57D5E4FCBB3226AB4 /* CinemaMonitorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../GH7TetherMobile/GH7TetherMobile/UI/CinemaMonitorControls.swift"; sourceTree = "SOURCE_ROOT"; };
+		EE91C3D77BA24125901C8F0C /* CinemaOpticalRevealView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../GH7TetherMobile/GH7TetherMobile/UI/CinemaOpticalRevealView.swift"; sourceTree = "SOURCE_ROOT"; };
+		F35B5FDF42314AE3B8894695 /* GH7FlowPlaybackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../GH7TetherMobile/GH7TetherMobile/UI/GH7FlowPlaybackView.swift"; sourceTree = "SOURCE_ROOT"; };
+		6244C200D063CC19A11EE002 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Config/AppIcon.icns; sourceTree = SOURCE_ROOT; };
+		013114C42BCE5A4BA11067C6 /* MenuRetinaEnhancer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuRetinaEnhancer.swift; sourceTree = "<group>"; };
+		043548A0B599B9B4D9F451A4 /* CinemaStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaStyle.swift; sourceTree = "<group>"; };
+		0B4A3A3FCB5706574952C923 /* request-19-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-19-inData.bin"; sourceTree = "<group>"; };
+		11AE0BC80E11E06101B6217D /* CinemaStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaStage.swift; sourceTree = "<group>"; };
+		161ED3A3722158119DE13F30 /* request-9-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-9-inData.bin"; sourceTree = "<group>"; };
+		1DE89BFC5E13F80A130B2B08 /* CinemaOptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaOptics.swift; sourceTree = "<group>"; };
+		28058EBFEF2F6925252431FC /* FocusRockerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusRockerBar.swift; sourceTree = "<group>"; };
+		2D5C1233D904CCC94F946851 /* request-13-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-13-inData.bin"; sourceTree = "<group>"; };
+		30CAC6A4A1E59354C1CE1EB6 /* CinemaHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaHUD.swift; sourceTree = "<group>"; };
+		30CAC6A4A1E59354C1CE1EB7 /* GH7WorkflowViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GH7WorkflowViews.swift; sourceTree = "<group>"; };
+		327383356E2956E3CF2D3F72 /* ControlShowcase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlShowcase.swift; sourceTree = "<group>"; };
+		3ADA10819FC2CF03E83D716E /* request-8-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-8-inData.bin"; sourceTree = "<group>"; };
+		47DE7AE194618A3B3063F5F1 /* CinemaBootSplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaBootSplashView.swift; sourceTree = "<group>"; };
+		4F5C4079B5F64DD21C0F0F01 /* CinemaHistogram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaHistogram.swift; sourceTree = "<group>"; };
+		5325E1906C386EB54F756D3F /* ShutterCaptureOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShutterCaptureOverlay.swift; sourceTree = "<group>"; };
+		53AB9E5644B84DF1B43C59E1 /* MenuGenieSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuGenieSnapshot.swift; sourceTree = "<group>"; };
+		54BB0E649FA5D4800D22D8C1 /* request-8-declared-image.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "request-8-declared-image.jpg"; sourceTree = "<group>"; };
+		59A193757C84BA89242925B6 /* request-15-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-15-inData.bin"; sourceTree = "<group>"; };
+		5A32E1B2B7F7BE54592C9567 /* GH7TetherMacControl */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GH7TetherMacControl; path = .; sourceTree = SOURCE_ROOT; };
+		5D6F27B15EDB7544B97653B6 /* CinemaBootTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaBootTimeline.swift; sourceTree = "<group>"; };
+		650C3EBF0304DDD74C9D66FF /* GH7TetherMacControl.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GH7TetherMacControl.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6CC63546791F1E48A58722C7 /* request-7-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-7-inData.bin"; sourceTree = "<group>"; };
+		8119D93BAFFF9DDF758C94B6 /* CinemaMenuTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaMenuTransition.swift; sourceTree = "<group>"; };
+		844B03F312436D5DCAABBD2D /* OpticalGauges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalGauges.swift; sourceTree = "<group>"; };
+		84D4D5A35BC53DD7DC821334 /* CinemaGateTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaGateTransition.swift; sourceTree = "<group>"; };
+		90C0D4AC990C92291B268EB0 /* CinemaMenuLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaMenuLayer.swift; sourceTree = "<group>"; };
+		948B9D0E8D1B2AE3C6CB2ECE /* request-11-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-11-inData.bin"; sourceTree = "<group>"; };
+		96F9D0F00DBFE5168B8546FC /* RecordingFormatSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingFormatSheet.swift; sourceTree = "<group>"; };
+		972AE53802B958EC5099FD13 /* WaveformScope.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = WaveformScope.metal; sourceTree = "<group>"; };
+		F65A323A3B874ED4AC3260FD /* CinemaOpticalReveal.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = "../GH7TetherMobile/GH7TetherMobile/Wireless/CinemaOpticalReveal.metal"; sourceTree = "SOURCE_ROOT"; };
+		9828D6E9F685BC914B1258EC /* DiagnosticsDrawer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsDrawer.swift; sourceTree = "<group>"; };
+		9E86FCC66D9A2BE68264F589 /* ControlAppAudit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlAppAudit.swift; sourceTree = "<group>"; };
+		A1A6EF4636CC805E0F82F6DD /* declared-image.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "declared-image.jpg"; sourceTree = "<group>"; };
+		AB1F844DD9F902B2E26731F1 /* FocusPeaking.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = FocusPeaking.metal; sourceTree = "<group>"; };
+		AF4435A79D3A75FB94C1B48F /* request-17-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-17-inData.bin"; sourceTree = "<group>"; };
+		BCB1C6D8B8A9D79E3C2D04CD /* FramingGuidesOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FramingGuidesOverlay.swift; sourceTree = "<group>"; };
+		BFD8929E7BB52A273D6F5015 /* gh7-15ar-wire.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "gh7-15ar-wire.json"; sourceTree = "<group>"; };
+		CAF070247AC02F9F55C2A0AC /* request-21-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-21-inData.bin"; sourceTree = "<group>"; };
+		CD89A78FA7817C9CE5114A95 /* MenuGenieEffect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = MenuGenieEffect.metal; sourceTree = "<group>"; };
+		CDE4EEA10F507D675343B779 /* OpticalLoupeOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalLoupeOverlay.swift; sourceTree = "<group>"; };
+		D06FE20B005716D15B6A1630 /* MacControlApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacControlApp.swift; sourceTree = "<group>"; };
+		D1D7ACC1C4654772A40DAC78 /* CinemaPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaPresentation.swift; sourceTree = "<group>"; };
+		D4FB033BF7D02C4023F7EA1A /* ControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlView.swift; sourceTree = "<group>"; };
+		DDEF8C438F08652DD999D1C8 /* CinemaExposureDial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaExposureDial.swift; sourceTree = "<group>"; };
+		E0556FADAA9F02955A76979F /* request-10-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-10-inData.bin"; sourceTree = "<group>"; };
+		E44E205F44BCF3CB1804C6A8 /* WirelessCapsuleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WirelessCapsuleView.swift; sourceTree = "<group>"; };
+		E4A05ADE9DAFDE452D1C94A5 /* MacStandbyUSBProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacStandbyUSBProbe.swift; sourceTree = "<group>"; };
+		E4B6E66EB59838B2E1B6B8E6 /* CinemaActionRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaActionRail.swift; sourceTree = "<group>"; };
+		EA5FA44243470ACA42CE213B /* LiveHistogramView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveHistogramView.swift; sourceTree = "<group>"; };
+		F9862B808A6D51AF22D80852 /* LaserTallyOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaserTallyOverlay.swift; sourceTree = "<group>"; };
+		FFA6AC1D7CDABC03856CA084 /* ParameterDialBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParameterDialBar.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5B3DEDC45626939D70966DB5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EC13A47D9CB5B029100295AB /* GH7MacControlKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		205E3732CC0D6A1E6F297B19 /* 57895864-7807-4E1A-9071-8849E4F4635D */ = {
+			isa = PBXGroup;
+			children = (
+				54BB0E649FA5D4800D22D8C1 /* request-8-declared-image.jpg */,
+			);
+			name = "57895864-7807-4E1A-9071-8849E4F4635D";
+			path = "../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/57895864-7807-4E1A-9071-8849E4F4635D";
+			sourceTree = "<group>";
+		};
+		206830EF573AF53B37A727FA = {
+			isa = PBXGroup;
+			children = (
+				31DD77757D615E54D7167C5C /* 45B499CB-5141-4FE0-82D1-A1AF1C277E51 */,
+				205E3732CC0D6A1E6F297B19 /* 57895864-7807-4E1A-9071-8849E4F4635D */,
+				F658D35A83DF2DDF30A827C9 /* App */,
+				6244C200D063CC19A11EE002 /* AppIcon.icns */,
+				C406C7720025DBBC0B2FE6EE /* Packages */,
+				A1A465A71EB0D7C1A1DF95A1 /* RecordingFormatFixtures */,
+				DCFD18578730FB2DA4060627 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		31DD77757D615E54D7167C5C /* 45B499CB-5141-4FE0-82D1-A1AF1C277E51 */ = {
+			isa = PBXGroup;
+			children = (
+				A1A6EF4636CC805E0F82F6DD /* declared-image.jpg */,
+				6CC63546791F1E48A58722C7 /* request-7-inData.bin */,
+				3ADA10819FC2CF03E83D716E /* request-8-inData.bin */,
+				161ED3A3722158119DE13F30 /* request-9-inData.bin */,
+				E0556FADAA9F02955A76979F /* request-10-inData.bin */,
+				948B9D0E8D1B2AE3C6CB2ECE /* request-11-inData.bin */,
+				2D5C1233D904CCC94F946851 /* request-13-inData.bin */,
+				59A193757C84BA89242925B6 /* request-15-inData.bin */,
+				AF4435A79D3A75FB94C1B48F /* request-17-inData.bin */,
+				0B4A3A3FCB5706574952C923 /* request-19-inData.bin */,
+				CAF070247AC02F9F55C2A0AC /* request-21-inData.bin */,
+			);
+			name = "45B499CB-5141-4FE0-82D1-A1AF1C277E51";
+			path = "../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51";
+			sourceTree = "<group>";
+		};
+		A1A465A71EB0D7C1A1DF95A1 /* RecordingFormatFixtures */ = {
+			isa = PBXGroup;
+			children = (
+				BFD8929E7BB52A273D6F5015 /* gh7-15ar-wire.json */,
+			);
+			name = RecordingFormatFixtures;
+			path = App/RecordingFormatFixtures;
+			sourceTree = "<group>";
+		};
+		C406C7720025DBBC0B2FE6EE /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				5A32E1B2B7F7BE54592C9567 /* GH7TetherMacControl */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		C6233B6B04695AEDDE4C91F6 /* Presentation */ = {
+			isa = PBXGroup;
+			children = (
+				5D6F27B15EDB7544B97653B6 /* CinemaBootTimeline.swift */,
+				DDEF8C438F08652DD999D1C8 /* CinemaExposureDial.swift */,
+				4F5C4079B5F64DD21C0F0F01 /* CinemaHistogram.swift */,
+				8119D93BAFFF9DDF758C94B6 /* CinemaMenuTransition.swift */,
+				1DE89BFC5E13F80A130B2B08 /* CinemaOptics.swift */,
+				D1D7ACC1C4654772A40DAC78 /* CinemaPresentation.swift */,
+				11AE0BC80E11E06101B6217D /* CinemaStage.swift */,
+			);
+			path = Presentation;
+			sourceTree = "<group>";
+		};
+		DCFD18578730FB2DA4060627 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				650C3EBF0304DDD74C9D66FF /* GH7TetherMacControl.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F658D35A83DF2DDF30A827C9 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				C8CF33E57D5E4FCBB3226AB4 /* CinemaMonitorControls.swift */,
+				EE91C3D77BA24125901C8F0C /* CinemaOpticalRevealView.swift */,
+				F35B5FDF42314AE3B8894695 /* GH7FlowPlaybackView.swift */,
+				E4B6E66EB59838B2E1B6B8E6 /* CinemaActionRail.swift */,
+				47DE7AE194618A3B3063F5F1 /* CinemaBootSplashView.swift */,
+				84D4D5A35BC53DD7DC821334 /* CinemaGateTransition.swift */,
+				30CAC6A4A1E59354C1CE1EB6 /* CinemaHUD.swift */,
+				62B1441D37BE4DFFB5416A68 /* CinemaAudioMeter.swift */,
+				11EB0600102148A9B2285F35 /* CinemaWindowPresentation.swift */,
+				30CAC6A4A1E59354C1CE1EB7 /* GH7WorkflowViews.swift */,
+				90C0D4AC990C92291B268EB0 /* CinemaMenuLayer.swift */,
+				043548A0B599B9B4D9F451A4 /* CinemaStyle.swift */,
+				9E86FCC66D9A2BE68264F589 /* ControlAppAudit.swift */,
+				327383356E2956E3CF2D3F72 /* ControlShowcase.swift */,
+				D4FB033BF7D02C4023F7EA1A /* ControlView.swift */,
+				9828D6E9F685BC914B1258EC /* DiagnosticsDrawer.swift */,
+				AB1F844DD9F902B2E26731F1 /* FocusPeaking.metal */,
+				28058EBFEF2F6925252431FC /* FocusRockerBar.swift */,
+				BCB1C6D8B8A9D79E3C2D04CD /* FramingGuidesOverlay.swift */,
+				F9862B808A6D51AF22D80852 /* LaserTallyOverlay.swift */,
+				EA5FA44243470ACA42CE213B /* LiveHistogramView.swift */,
+				D06FE20B005716D15B6A1630 /* MacControlApp.swift */,
+				E4A05ADE9DAFDE452D1C94A5 /* MacStandbyUSBProbe.swift */,
+				CD89A78FA7817C9CE5114A95 /* MenuGenieEffect.metal */,
+				53AB9E5644B84DF1B43C59E1 /* MenuGenieSnapshot.swift */,
+				013114C42BCE5A4BA11067C6 /* MenuRetinaEnhancer.swift */,
+				844B03F312436D5DCAABBD2D /* OpticalGauges.swift */,
+				CDE4EEA10F507D675343B779 /* OpticalLoupeOverlay.swift */,
+				FFA6AC1D7CDABC03856CA084 /* ParameterDialBar.swift */,
+				96F9D0F00DBFE5168B8546FC /* RecordingFormatSheet.swift */,
+				5325E1906C386EB54F756D3F /* ShutterCaptureOverlay.swift */,
+				972AE53802B958EC5099FD13 /* WaveformScope.metal */,
+				F65A323A3B874ED4AC3260FD /* CinemaOpticalReveal.metal */,
+				E44E205F44BCF3CB1804C6A8 /* WirelessCapsuleView.swift */,
+				C6233B6B04695AEDDE4C91F6 /* Presentation */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		DEC02DF91D023448298DB09A /* GH7TetherMacControl */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F3CEFA0CCC0D2C9BEF6A29E2 /* Build configuration list for PBXNativeTarget "GH7TetherMacControl" */;
+			buildPhases = (
+				9EF4F9C7350A33FE360FABF3 /* Sources */,
+				1A857025339DCEC2D7CD4FCE /* Resources */,
+				5B3DEDC45626939D70966DB5 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GH7TetherMacControl;
+			packageProductDependencies = (
+				F086677A323C755FC10C095C /* GH7MacControlKit */,
+			);
+			productName = GH7TetherMacControl;
+			productReference = 650C3EBF0304DDD74C9D66FF /* GH7TetherMacControl.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C6E246CD92B9F54F03D1853D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 21A80B564DCE0AEA815A1E61 /* Build configuration list for PBXProject "GH7TetherMacControl" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 206830EF573AF53B37A727FA;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				46A613745BB43695F03A95EE /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = DCFD18578730FB2DA4060627 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DEC02DF91D023448298DB09A /* GH7TetherMacControl */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1A857025339DCEC2D7CD4FCE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6244C200D063CC19A11EE001 /* AppIcon.icns in Resources */,
+				9C3FD8E926BB8229BF19D65F /* declared-image.jpg in Resources */,
+				36C56F4A0561CE0E53901E40 /* gh7-15ar-wire.json in Resources */,
+				A6518F19FBE0EC3F4E8EC0C7 /* request-10-inData.bin in Resources */,
+				090ADE5C318EC84F57747F35 /* request-11-inData.bin in Resources */,
+				3E640298B27C9BACB1D75AE9 /* request-13-inData.bin in Resources */,
+				E813F8B8CBF364EA6BB9FA59 /* request-15-inData.bin in Resources */,
+				CA00DECA517629477FB24445 /* request-17-inData.bin in Resources */,
+				C43BADF5B488B8E718B2ED10 /* request-19-inData.bin in Resources */,
+				D608045785CAAE92C7E07F6C /* request-21-inData.bin in Resources */,
+				4A46A5C3B22DDA4142BE2671 /* request-7-inData.bin in Resources */,
+				B276B429D75091D41D7E9805 /* request-8-declared-image.jpg in Resources */,
+				D8950529346DBA826E342317 /* request-8-inData.bin in Resources */,
+				0BD49C052D2CEA24DCA3A7CA /* request-9-inData.bin in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		9EF4F9C7350A33FE360FABF3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				83FC312E3A7A402A91C521A0 /* CinemaMonitorControls.swift in Sources */,
+				951C88A0B6654949BE097B7A /* CinemaOpticalRevealView.swift in Sources */,
+				AE23D09AF8ED46D5BBABFDEF /* GH7FlowPlaybackView.swift in Sources */,
+				552559BFC0D75C22AB1C29EA /* CinemaActionRail.swift in Sources */,
+				5A34C8E3DEB2F03068327C1B /* CinemaBootSplashView.swift in Sources */,
+				BE95E551D118D48EF376FC79 /* CinemaBootTimeline.swift in Sources */,
+				2424F0EE2022864978C8AEA3 /* CinemaExposureDial.swift in Sources */,
+				2FF4CD42F33A4563C7ADF58F /* CinemaGateTransition.swift in Sources */,
+				9B686D1376E2ED3C42C9BCD3 /* CinemaHUD.swift in Sources */,
+				7A85E5E51B9547E387BC15EB /* CinemaAudioMeter.swift in Sources */,
+				0AE404C7B6754E2DAEF02783 /* CinemaWindowPresentation.swift in Sources */,
+				9B686D1376E2ED3C42C9BCD4 /* GH7WorkflowViews.swift in Sources */,
+				A214BB672C2C659DE75762AA /* CinemaHistogram.swift in Sources */,
+				AB16035BBA9980AA1A79FF55 /* CinemaMenuLayer.swift in Sources */,
+				4F05CFE20BF41B38D78DDC2D /* CinemaMenuTransition.swift in Sources */,
+				DB20DDFCFDE9BE6028F6AA95 /* CinemaOptics.swift in Sources */,
+				2703A96175EE81C8AB48FA42 /* CinemaPresentation.swift in Sources */,
+				DD87C0832F8D482C5AEBAA88 /* CinemaStage.swift in Sources */,
+				9141CAA6E9EAB43FA163B990 /* CinemaStyle.swift in Sources */,
+				346ECD2AF5A39596A87D3BB5 /* ControlAppAudit.swift in Sources */,
+				EDB2631E555C542D1C773C8C /* ControlShowcase.swift in Sources */,
+				C1B29F6627018072D49DC3DA /* ControlView.swift in Sources */,
+				5F0E3A3306D94CF733A9F350 /* DiagnosticsDrawer.swift in Sources */,
+				CE709FE3BB4622FA9A7B5EC5 /* FocusPeaking.metal in Sources */,
+				D6DD2E21D9DDAC7CE1FB4879 /* FocusRockerBar.swift in Sources */,
+				ABD8F5BE531CCCB60234FA15 /* FramingGuidesOverlay.swift in Sources */,
+				40E8C5417A275699F2A893C8 /* LaserTallyOverlay.swift in Sources */,
+				D07838CA448E33BDB85DED22 /* LiveHistogramView.swift in Sources */,
+				E21B020EC58FF93B36FB556D /* MacControlApp.swift in Sources */,
+				CC2C5E9BAC3F6A24D5592307 /* MacStandbyUSBProbe.swift in Sources */,
+				EF42030C6A162790A6B723A2 /* MenuGenieEffect.metal in Sources */,
+				0F08D8D3BB8E3DC7A7C8B9D6 /* MenuGenieSnapshot.swift in Sources */,
+				8BCBB82E73D56934DF06A48C /* MenuRetinaEnhancer.swift in Sources */,
+				A24921B5CFBADAE5F5E175A4 /* OpticalGauges.swift in Sources */,
+				9ED389E0FDD2059E93065E83 /* OpticalLoupeOverlay.swift in Sources */,
+				C732EEDE342D0A9EB456651A /* ParameterDialBar.swift in Sources */,
+				7E61420AD56B836F44443210 /* RecordingFormatSheet.swift in Sources */,
+				DA7D081D7AA2FF2573C6CBFF /* ShutterCaptureOverlay.swift in Sources */,
+				A9763CC50FF152015FE865FB /* WaveformScope.metal in Sources */,
+				C470C8D436F94762BB9A2791 /* CinemaOpticalReveal.metal in Sources */,
+				36104E35A0AC17A00C09FA71 /* WirelessCapsuleView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3BC911AAA6E557F8422DEE07 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/GH7TetherMacControl.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "--options runtime";
+				PRODUCT_BUNDLE_IDENTIFIER = com.seven.gh7tether.maccontrol;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		547C62B5EA9A40DD42400E55 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		C0E9600178766D233D7D8B1D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		EFFC8AFD7E6D830AF61E0AD9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/GH7TetherMacControl.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_DEBUG_DYLIB = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "--options runtime";
+				PRODUCT_BUNDLE_IDENTIFIER = com.seven.gh7tether.maccontrol;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		21A80B564DCE0AEA815A1E61 /* Build configuration list for PBXProject "GH7TetherMacControl" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				547C62B5EA9A40DD42400E55 /* Debug */,
+				C0E9600178766D233D7D8B1D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F3CEFA0CCC0D2C9BEF6A29E2 /* Build configuration list for PBXNativeTarget "GH7TetherMacControl" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EFFC8AFD7E6D830AF61E0AD9 /* Debug */,
+				3BC911AAA6E557F8422DEE07 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		46A613745BB43695F03A95EE /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F086677A323C755FC10C095C /* GH7MacControlKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GH7MacControlKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C6E246CD92B9F54F03D1853D /* Project object */;
+}

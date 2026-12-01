@@ -1,0 +1,44 @@
+name: GH7TetherMacLab
+options:
+  deploymentTarget:
+    macOS: '14.0'
+packages:
+  LabKit:
+    path: .
+targets:
+  GH7TetherMacLab:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: LabKit
+        product: GH7MacLabKit
+    entitlements:
+      path: Config/GH7TetherMacLab.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.device.usb: true
+        com.apple.security.personal-information.photos-library: true
+        com.apple.security.files.user-selected.read-write: true
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: GH7 Tether Mac Lab
+        CFBundleShortVersionString: '0.1.0'
+        CFBundleVersion: '1'
+        NSHighResolutionCapable: true
+        NSCameraUsageDescription: 仅在你独立批准测试后访问USB外接GH7，用于真实取景和本地诊断。
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.seven.gh7tether.maclab
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: '5.0'
+        CODE_SIGN_IDENTITY: '-'
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_DEBUG_DYLIB: NO
+        OTHER_CODE_SIGN_FLAGS: --options runtime
+schemes:
+  GH7TetherMacLab:
+    build:
+      targets:
+        GH7TetherMacLab: all

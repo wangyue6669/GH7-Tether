@@ -1,0 +1,94 @@
+name: GH7TetherMacControl
+options:
+  deploymentTarget:
+    macOS: '14.0'
+packages:
+  ControlKit:
+    path: .
+targets:
+  GH7TetherMacControl:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../GH7TetherMobile/GH7TetherMobile/UI/CinemaMonitorControls.swift
+        buildPhase: sources
+      - path: ../GH7TetherMobile/GH7TetherMobile/UI/CinemaOpticalRevealView.swift
+        buildPhase: sources
+      - path: ../GH7TetherMobile/GH7TetherMobile/Wireless/CinemaOpticalReveal.metal
+        buildPhase: sources
+      - path: ../GH7TetherMobile/GH7TetherMobile/UI/GH7FlowPlaybackView.swift
+        buildPhase: sources
+      - path: Config/AppIcon.icns
+        buildPhase: resources
+      - path: App
+        excludes: [MenuGenieEffect.metal, WaveformScope.metal, CinemaGateTransition.swift, RecordingFormatFixtures]
+      - path: App/CinemaGateTransition.swift
+        buildPhase: sources
+      - path: App/RecordingFormatFixtures/gh7-15ar-wire.json
+        buildPhase: resources
+      - path: App/MenuGenieEffect.metal
+        buildPhase: sources
+      - path: App/WaveformScope.metal
+        buildPhase: sources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/57895864-7807-4E1A-9071-8849E4F4635D/request-8-declared-image.jpg
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/declared-image.jpg
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-7-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-8-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-9-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-10-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-11-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-13-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-15-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-17-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-19-inData.bin
+        buildPhase: resources
+      - path: ../../Docs/GH7_TETHER_M4_CONTROL_2026-11-27/evidence/45B499CB-5141-4FE0-82D1-A1AF1C277E51/request-21-inData.bin
+        buildPhase: resources
+    dependencies:
+      - package: ControlKit
+        product: GH7MacControlKit
+    entitlements:
+      path: Config/GH7TetherMacControl.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.device.usb: true
+        com.apple.security.network.server: true
+        com.apple.security.network.client: true
+        com.apple.security.personal-information.photos-library: true
+        com.apple.security.files.user-selected.read-write: true
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: GH7 Tether Mac Control
+        CFBundleIconFile: AppIcon
+        CFBundleShortVersionString: '0.1.0'
+        CFBundleVersion: '1'
+        NSHighResolutionCapable: true
+        NSLocalNetworkUsageDescription: 用于自动发现同一局域网内的 GH7 Tether 设备并传输无线监看画面与遥控指令。
+        NSBonjourServices:
+          - _gh7tether._tcp
+        NSCameraUsageDescription: 点击连接 GH7 后访问直连相机，用于取景和控制。
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.seven.gh7tether.maccontrol
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: '5.0'
+        CODE_SIGN_IDENTITY: '-'
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_DEBUG_DYLIB: NO
+        OTHER_CODE_SIGN_FLAGS: --options runtime
+schemes:
+  GH7TetherMacControl:
+    build:
+      targets:
+        GH7TetherMacControl: all

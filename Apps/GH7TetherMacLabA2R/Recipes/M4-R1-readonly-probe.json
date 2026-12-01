@@ -1,0 +1,330 @@
+{
+  "status": "UNAPPROVED_TEMPLATE_EXPIRED_NOT_HARDWARE_PERMISSION",
+  "expectedHostID": "REPLACE_WITH_HOST_ID",
+  "expectedModel": "DC-GH7",
+  "expectedFirmware": "1.8",
+  "expectedSerial": "000000000000000000XFR2409230005",
+  "authorizationNote": "UNAPPROVED_TEMPLATE_REQUIRES_SEPARATE_SIGNED_HUMAN_APPROVAL",
+  "expiresAt": "2026-11-25T00:00:00Z",
+  "totalSubmissionSeconds": 30,
+  "maxOrdinaryExchanges": 32,
+  "timeWindowMs": 20000,
+  "stopOnFirstFrame": false,
+  "id": "DD9E43BF-AF8D-4657-AFAB-3147295B8F65",
+  "plan": "mac-m4-r1-readonly-v1",
+  "experiment": "M4-R1",
+  "steps": [
+    {
+      "opcodeHex": "1001",
+      "parameters": [],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9102",
+      "parameters": [
+        65537
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103825
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9705",
+      "parameters": [
+        2147811569
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103824
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 500,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "abort",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9706",
+      "parameters": [],
+      "outPayloadHex": "",
+      "delayBeforeMs": 426,
+      "expectedResponseCodeHexes": [
+        "2001",
+        "2019"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9402",
+      "parameters": [
+        33554464
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9402",
+      "parameters": [
+        33554480
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9402",
+      "parameters": [
+        33554496
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9402",
+      "parameters": [
+        33554512
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9414",
+      "parameters": [
+        301989904
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9414",
+      "parameters": [
+        301989908
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9414",
+      "parameters": [
+        302055488
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9107",
+      "parameters": [
+        33554464,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9108",
+      "parameters": [
+        33554464,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9107",
+      "parameters": [
+        33554480,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9108",
+      "parameters": [
+        33554480,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9107",
+      "parameters": [
+        33554496,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9108",
+      "parameters": [
+        33554496,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9107",
+      "parameters": [
+        33554512,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9108",
+      "parameters": [
+        33554512,
+        0,
+        0
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 50,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": false
+    },
+    {
+      "opcodeHex": "9412",
+      "parameters": [
+        218103825
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": true
+    },
+    {
+      "opcodeHex": "9705",
+      "parameters": [
+        2147811569
+      ],
+      "outPayloadHex": "",
+      "delayBeforeMs": 0,
+      "expectedResponseCodeHexes": [
+        "2001"
+      ],
+      "failurePolicy": "skip",
+      "cleanupStep": true
+    }
+  ]
+}
