@@ -17,6 +17,8 @@ struct OpticalShowcase {
     @ObservedObject var session: GH7MacControlSession
     let offline: Bool
     var showcase: ControlDisplay?
+    @State private var demo: CinemaDemo?
+    private var isDemo: Bool { demo != nil }
     let bootReplay: AnyPublisher<Void, Never>?
     let menuShowcase: CinemaMenuShowcase?
     let opticalShowcase: OpticalShowcase?
@@ -195,36 +197,50 @@ struct OpticalShowcase {
          wirelessShowcase: WirelessCapsuleShowcase? = nil,
          showHUDCameraMenu: Bool = false, initialLinkMode: Bool = true,
          standbyUSBShowcase: Bool? = nil, standbyUSBModelShowcase: String? = nil, proxyRecorder: CinemaProxyRecorder? = nil,
-         displayWakeLock: CinemaDisplayWakeLock? = nil, aiShowcase: AIShowcase? = nil) {
+         displayWakeLock: CinemaDisplayWakeLock? = nil, aiShowcase: AIShowcase? = nil, demo: CinemaDemo? = nil) {
         self.session = session
-        self.offline = offline
-        self.showcase = showcase
+        self.offline = offline || demo != nil
+        self.showcase = demo?.display ?? showcase
+        _demo = State(initialValue: demo)
+        _mediaSource = State(initialValue: demo == nil ? nil : .card)
         self.bootReplay = bootReplay
         self.menuShowcase = menuShowcase
-        self.opticalShowcase = opticalShowcase
+        self.opticalShowcase = demo.map { OpticalShowcase(histogram: $0.histogram) } ?? opticalShowcase
         self.wirelessShowcase = wirelessShowcase
         self.standbyUSBShowcase = standbyUSBShowcase
         self.standbyUSBModelShowcase = standbyUSBModelShowcase
-        hasAIShowcase = aiShowcase != nil
-        _aiAssistant = StateObject(wrappedValue: AIAssistantController(showcase: aiShowcase))
+        hasAIShowcase = aiShowcase != nil || demo != nil
+        if let fixture = demo?.ai, let ghost = fixture.ghostFrame {
+            _aiAssistant = StateObject(wrappedValue: AIAssistantController(showcase: fixture,
+                diagnoseFrame: { _, _, _, _ in
+                    try await Task.sleep(for: .milliseconds(220))
+                    return fixture.result
+                }, renderPreview: { _, _ in
+                    try await Task.sleep(for: .milliseconds(350))
+                    return ghost
+                }, canRenderPreview: { true }))
+        } else {
+            _aiAssistant = StateObject(wrappedValue: AIAssistantController(showcase: aiShowcase))
+        }
         _linkTelemetryVisible = State(initialValue: initialLinkMode)
         _hudCameraMenuOpen = State(initialValue: offline && showcase?.streaming == true && showHUDCameraMenu)
-        let noNetwork = offline || showcase != nil || wirelessShowcase != nil
+        let noNetwork = offline || demo != nil || showcase != nil || wirelessShowcase != nil
         _proxyRecorder = StateObject(wrappedValue: proxyRecorder ?? CinemaProxyRecorder(automaticCleanup: !noNetwork))
         _displayWakeLock = StateObject(wrappedValue: displayWakeLock ?? CinemaDisplayWakeLock())
         _standbyUSBProbe = StateObject(wrappedValue: MacStandbyUSBProbe(enabled: !noNetwork && standbyUSBShowcase == nil))
         _wirelessTransmitter = StateObject(wrappedValue: GH7WirelessTransmitter(offline: noNetwork))
         _wirelessReceiver = StateObject(wrappedValue: GH7WirelessReceiver(offline: noNetwork))
         self.mediaShowcaseTakes = mediaShowcaseTakes
-        self.mediaShowcaseObjects = mediaShowcaseObjects
+        self.mediaShowcaseObjects = demo?.objects ?? mediaShowcaseObjects
         self.initialRecordingSelection = initialRecordingSelection
         self.gateShowcase = gateShowcase
         _navigation = State(initialValue: CinemaNavigationState(workspace: initialWorkspace))
         _state = State(initialValue: initialState)
-        _stage = State(initialValue: CinemaStandbyState(monitorVisible: showcase?.streaming == true))
+        _stage = State(initialValue: CinemaStandbyState(monitorVisible: demo != nil || showcase?.streaming == true))
     }
 
     private var displayedControl: ControlDisplay {
+        if let demo { return demo.display }
         if let showcase { return showcase }
         if let peer = wirelessReceiver.connectedPeer, peer.state == .connected {
             if let wirelessSnapshot { return wirelessSnapshot.display(frame: wirelessPreview.frame, peer: peer) }
@@ -241,6 +257,14 @@ struct OpticalShowcase {
     var body: some View {
         let control = displayedControl
         connectWirelessLifecycle(to: cinema(control))
+            .focusedSceneValue(\.canToggleCinemaDemo, isDemo ||
+                CinemaDemoLaunch.canToggle(phase: session.phase, canExit: session.canExit,
+                    nearbyConnection: wirelessReceiver.connectedPeer != nil || standbySelection != nil))
+            .task(id: demo?.display.cinemaFocus.activeRack?.beganAt) {
+                guard let rack = demo?.display.cinemaFocus.activeRack else { return }
+                do { try await Task.sleep(for: .seconds(rack.duration)) } catch { return }
+                demo?.finishRack(startedAt: rack.beganAt)
+            }
             .focusedSceneValue(\.cinemaFocusCommands, CinemaFocusCommandContext(
                 rackNumbers: Set((1...GH7FocusBookmarkSlot.allCases.count).filter { focusShortcuts.rackSlot(for: $0) != nil }),
                 canStop: canStopFocusShortcut, rack: rackFocusShortcut, stop: stopFocusShortcut))
@@ -872,7 +896,7 @@ struct OpticalShowcase {
                 CinemaSettingsStage(control: control, clean: state.clean, canDisconnect: canDisconnect,
                     toggleClean: toggleCleanMonitor, refresh: { dispatch(.refresh) }, disconnect: disconnect,
                     chooseQuality: chooseQuality, autoClearProxyOnExit: $autoClearProxyOnExit,
-                    proxyBytes: proxyRecorder.totalBytes, clearProxy: clearAllProxyClips)
+                    proxyBytes: visibleProxyBytes, clearProxy: clearAllProxyClips)
                     .transition(workspaceTransition)
             }
         }
@@ -882,11 +906,11 @@ struct OpticalShowcase {
 
     private func mediaSources() -> some View {
         let policy = mediaPolicy
-        let source = policy.resolve(mediaSource ?? policy.defaultSource)
+        let source = currentMediaSource
         return VStack(alignment: .leading, spacing: 0) {
-            if wirelessAllowed {
+            if wirelessAllowed || isDemo {
                 HStack(spacing: 8) {
-                    ForEach(policy.sources, id: \.self) { item in
+                    ForEach(isDemo ? [.card, .proxy] : policy.sources, id: \.self) { item in
                         Button(mediaSourceTitle(item)) { selectMediaSource(item) }
                             .tint(source == item ? CinemaColor.cinemaBlue : .secondary)
                             .accessibilityAddTraits(source == item ? .isSelected : [])
@@ -907,9 +931,9 @@ struct OpticalShowcase {
                         storages: session.cardStorages, selectedStorage: session.selectedCardStorage,
                         selectChannel: selectScreeningChannel, selectTake: { selectedTake = $0 },
                         selectPhoto: selectPhoto, selectStorage: session.selectCardStorage,
-                        loadMore: session.loadMoreCardObjects, toggleStar: proxyRecorder.toggleStar,
-                        proxyBytes: proxyRecorder.totalBytes, clearProxy: clearAllProxyClips,
-                        showsChannelTabs: !wirelessAllowed,
+                        loadMore: session.loadMoreCardObjects, toggleStar: toggleTakeStar,
+                        proxyBytes: visibleProxyBytes, clearProxy: clearAllProxyClips,
+                        showsChannelTabs: !wirelessAllowed && !isDemo,
                         noExposedVideoNotice: policy.noExposedVideoNotice,
                         noExposedVideoAction: policy.noExposedVideoAction,
                         openVideoFallback: { selectMediaSource(policy.defaultSource) }, filter: $cardFilter)
@@ -929,13 +953,35 @@ struct OpticalShowcase {
         }
     }
 
+    private var currentMediaSource: GH7FlowMediaPolicy.Source {
+        mediaPolicy.resolve(mediaSource ?? (isDemo ? .card : mediaPolicy.defaultSource))
+    }
+
+    private var visibleProxyBytes: Int64 {
+        if let demo { return Int64(demo.takes.count) * 3_600_000 }
+        return proxyRecorder.totalBytes
+    }
+
     private func clearAllProxyClips() {
+        if isDemo {
+            if selectedTake != nil { closeMediaPlayback() }
+            demo?.clearTakes()
+            return
+        }
         guard wirelessAllowed else { return }
         if selectedTake != nil { closeMediaPlayback() }
         proxyRecorder.clearAllClips()
     }
 
-    private var visibleTakes: [CinemaProxyTake] { showcase == nil ? proxyRecorder.takes : mediaShowcaseTakes }
+    private func toggleTakeStar(_ id: UUID) {
+        if isDemo { demo?.toggleStar(id) }
+        else if wirelessAllowed { proxyRecorder.toggleStar(id) }
+    }
+
+    private var visibleTakes: [CinemaProxyTake] {
+        if let demo { return demo.takes }
+        return showcase == nil ? proxyRecorder.takes : mediaShowcaseTakes
+    }
     private var visibleCardMedia: [GH7CardMediaObject] {
         (showcase == nil ? session.cardObjects : mediaShowcaseObjects).filter { GH7CardMediaFilter.all.includes($0.kind) }
     }
@@ -948,8 +994,12 @@ struct OpticalShowcase {
         if navigation.workspace == .camera && receivingWirelessly && displayedControl.opticalMagnifySupported {
             dispatch(.opticalMagnifyEnd)
         }
-        session.setOpticalMagnifyAvailable(destination == .camera)
-        session.setRecordingPlaybackActive(destination == .media)
+        if isDemo {
+            if destination != .camera { demo?.apply(.opticalMagnifyEnd); demo?.apply(.menu(false)) }
+        } else {
+            session.setOpticalMagnifyAvailable(destination == .camera)
+            session.setRecordingPlaybackActive(destination == .media)
+        }
         if navigation.workspace == .media {
             session.exitCardBrowse()
             closeMediaPlayback()
@@ -988,10 +1038,11 @@ struct OpticalShowcase {
     }
 
     private func selectPhoto(_ handle: UInt32) {
-        guard session.cardBrowseActive, selectedCard != handle,
+        guard isDemo || session.cardBrowseActive, selectedCard != handle,
               let object = visibleCardMedia.first(where: { $0.id == handle }) else { return }
         closeMediaPlayback()
         selectedCard = handle
+        if isDemo { keyboardFocused = true; return }
         if object.kind == .movie {
             if let stream = session.makeCardStreamingAsset(for: object) {
                 screeningPlayer.load(asset: stream.asset, loader: stream.loader, identifier: String(handle))
@@ -1021,13 +1072,20 @@ struct OpticalShowcase {
 
     private func screeningRoom(_ control: ControlDisplay) -> some View {
         let policy = mediaPolicy
-        let card = policy.resolve(mediaSource ?? policy.defaultSource) == .card
+        let card = currentMediaSource == .card
+        let preview: CinemaScreeningPreview
+        if let demo {
+            let item = demo.objects.first { $0.handle == selectedCard }
+            let take = demo.takes.first { $0.id == selectedTake }
+            preview = CinemaScreeningPreview(image: item?.thumbnail ?? take?.thumbnail, title: take?.title,
+                duration: item?.kind == .movie ? 12 : take?.duration, interactive: true)
+        } else { preview = .init() }
         return CinemaScreeningRoom(channel: .constant(card ? .card : .takes), connected: control.streaming,
-            cardPhase: session.cardBrowsePhase, takes: visibleTakes, objects: visibleCardMedia,
+            cardPhase: isDemo ? .reading : session.cardBrowsePhase, takes: visibleTakes, objects: visibleCardMedia,
             cached: session.cachedCardFiles, progress: card ? session.cardProgress : nil, loading: card && session.cardLoading,
             hasMore: session.cardHasMore, storages: session.cardStorages, selectedStorage: session.selectedCardStorage,
             error: card ? session.cardError ?? session.cardMediaError ?? control.error : proxyRecorder.error,
-            takeID: selectedTake, objectID: selectedCard, playback: screeningPlayer, still: film.latest,
+            takeID: selectedTake, objectID: selectedCard, playback: screeningPlayer, preview: preview, still: film.latest,
             cardFilter: Binding(get: { cardFilter }, set: { selectCardFilter($0) }), cardPhoto: session.cardPreviewImage,
             cardPhotoLoading: card && session.cardPreviewLoading, returnToCamera: { selectWorkspace(.camera) },
             back: closeMediaPlayback, selectChannel: selectScreeningChannel, selectTake: { selectedTake = $0 },
@@ -1035,7 +1093,7 @@ struct OpticalShowcase {
                 closeMediaPlayback()
                 session.selectCardStorage(id)
             }, loadMore: session.loadMoreCardObjects, cancel: session.cancelCardDownload,
-            download: session.downloadCardObject, toggleStar: proxyRecorder.toggleStar,
+            download: isDemo ? { _ in } : session.downloadCardObject, toggleStar: toggleTakeStar,
             showsChannelTabs: policy.allowsProxy)
     }
 
@@ -1659,7 +1717,7 @@ struct OpticalShowcase {
         guard canShowAI(control) else { return }
         if !aiAssistant.enabled { dismissPanel() }
         withAnimation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel) {
-            aiAssistant.toggle(frame: offline ? nil : control.frame) { aiContext(control) }
+            aiAssistant.toggle(frame: offline && !isDemo ? nil : control.frame) { aiContext(control) }
         }
     }
 
@@ -1671,17 +1729,18 @@ struct OpticalShowcase {
 
     private func aiOverlay(_ control: ControlDisplay, image: CGRect) -> some View {
         AIAssistantOverlayView(assistant: aiAssistant, size: image.size,
-            canDiagnose: !offline && control.frame != nil, canUseReference: !offline && control.frame != nil,
-            canChange: { hasAIShowcase || aiCanChange($0) },
+            canDiagnose: (!offline || isDemo) && control.frame != nil, canUseReference: (!offline || isDemo) && control.frame != nil,
+            simulated: isDemo,
+            canChange: { isDemo ? aiCanChange($0) : (hasAIShowcase || aiCanChange($0)) },
             diagnose: {
                 let current = displayedControl
-                guard !offline, canShowAI(current), let frame = current.frame else { return }
+                guard !offline || isDemo, canShowAI(current), let frame = current.frame else { return }
                 aiAssistant.diagnose(frame, context: aiContext(current))
             }, saveReference: {
-                guard !offline, canShowAI(displayedControl) else { return }
+                guard !offline || isDemo, canShowAI(displayedControl) else { return }
                 aiAssistant.setReference(displayedControl.frame)
             }, change: { item in
-                guard !offline, aiCanChange(item), let parameter = item.cameraAction?.parameter,
+                guard !offline || isDemo, aiCanChange(item), let parameter = item.cameraAction?.parameter,
                       let original = aiCurrentValue(parameter) else { return }
                 aiAssistant.change(item, original: original, write: writeAIAdjustment)
             })
@@ -1693,7 +1752,7 @@ struct OpticalShowcase {
     }
 
     private func aiCanChange(_ item: GH7AIDiagnosisItem) -> Bool {
-        guard !offline, canShowAI(displayedControl), let action = item.cameraAction,
+        guard !offline || isDemo, canShowAI(displayedControl), let action = item.cameraAction,
               let current = aiCurrentValue(action.parameter) else { return false }
         let values = aiChoices(action.parameter)
         if let receipt = aiAssistant.receipts[item.index] {
@@ -1704,18 +1763,20 @@ struct OpticalShowcase {
 
     private func aiCurrentValue(_ parameter: GH7AIParameter) -> UInt32? {
         if parameter == .peaking { return peakingEnabled ? 1 : 0 }
-        return parameter.cameraParameter.flatMap { session.parameters[$0] }
+        return parameter.cameraParameter.flatMap { displayedControl.parameters[$0] }
     }
 
     private func aiChoices(_ parameter: GH7AIParameter) -> [UInt32] {
         if parameter == .peaking { return [0, 1] }
+        if let demo, let key = parameter.cameraParameter { return demo.display.capabilities[key]?.choices ?? [] }
         return receivingWirelessly ? [] : session.aiChoices(for: parameter)
     }
 
     private func writeAIAdjustment(_ parameter: GH7AIParameter, expected: UInt32, value: UInt32) async throws {
-        guard !offline, canShowAI(displayedControl), aiCurrentValue(parameter) == expected,
+        guard !offline || isDemo, canShowAI(displayedControl), aiCurrentValue(parameter) == expected,
               aiChoices(parameter).contains(value) else { throw GH7AIError.staleAdjustment }
         if parameter == .peaking { setPeaking(value == 1) }
+        else if isDemo, let key = parameter.cameraParameter { dispatch(.write(key, value)) }
         else { try await session.writeAIParameter(parameter, expected: expected, value: value) }
     }
 
@@ -2141,6 +2202,7 @@ struct OpticalShowcase {
     }
 
     private func chooseQuality(_ quality: GH7LiveViewQuality) {
+        if isDemo { dispatch(.setLiveViewQuality(quality)); return }
         guard !offline, showcase == nil, menuTransition.request == nil, recordIntent == nil,
               ControlDisplay(session: session).canChooseLiveViewQuality,
               session.liveViewQualities.contains(quality) else { return }
@@ -2160,6 +2222,14 @@ struct OpticalShowcase {
     }
 
     private func dispatch(_ action: GH7ControlAction) {
+        if isDemo {
+            if case .capturePhoto = action, let frame = displayedControl.frame {
+                film.capture(frame)
+                captureBegan = ProcessInfo.processInfo.systemUptime
+            }
+            demo?.apply(action)
+            return
+        }
         guard wirelessAllowed, !session.switchingQuality else { return }
         if wirelessReceiver.connectedPeer != nil {
             if receivingWirelessly, canControlPreview, let command = GH7WirelessCommand(action) { wirelessReceiver.send(command) }
@@ -2189,7 +2259,7 @@ struct OpticalShowcase {
 
     @discardableResult
     private func dispatchRecordingChoice(_ action: GH7ControlAction) -> Bool {
-        guard !offline, showcase == nil, navigation.workspace == .camera, state.panel == .recordingFormat,
+        guard isDemo || (!offline && showcase == nil), navigation.workspace == .camera, state.panel == .recordingFormat,
               menuTransition.request == nil, recordIntent == nil, displayedControl.canChangeRecordingFormat,
               !receivingWirelessly || GH7WirelessCommand(action) != nil else { return false }
         let control = displayedControl
@@ -2219,24 +2289,24 @@ struct OpticalShowcase {
     }
 
     private var focusShortcuts: CinemaFocusShortcutPolicy {
-        let ready = wirelessAllowed && wirelessReceiver.connectedPeer == nil && session.cinemaFocusReady &&
+        let ready = (isDemo || (wirelessAllowed && wirelessReceiver.connectedPeer == nil && session.cinemaFocusReady)) &&
             navigation.workspace == .camera && !bootActive && stageFlightID == nil && !opticalClosing &&
             menuTransition.request == nil && !showsMenu(displayedControl)
-        return CinemaFocusShortcutPolicy(focus: session.cinemaFocus, usbControllable: ready, aiExpanded: aiAssistant.enabled)
+        return CinemaFocusShortcutPolicy(focus: displayedControl.cinemaFocus, usbControllable: ready, aiExpanded: aiAssistant.enabled)
     }
 
     private var canStopFocusShortcut: Bool {
-        wirelessAllowed && wirelessReceiver.connectedPeer == nil && session.cinemaFocus.isRacking
+        (isDemo || (wirelessAllowed && wirelessReceiver.connectedPeer == nil)) && displayedControl.cinemaFocus.isRacking
     }
 
     private func rackFocusShortcut(_ number: Int) {
         guard CinemaEscapeKeyMonitor.acceptsShortcuts, let slot = focusShortcuts.rackSlot(for: number) else { return }
-        session.enqueue(.focusRack(slot))
+        dispatch(.focusRack(slot))
     }
 
     private func stopFocusShortcut() {
         guard CinemaEscapeKeyMonitor.acceptsShortcuts, canStopFocusShortcut else { return }
-        session.enqueue(.focusCancelRack)
+        dispatch(.focusCancelRack)
     }
 
     private func handlePriorityEscape() -> Bool {
@@ -2334,7 +2404,7 @@ struct OpticalShowcase {
     }
 
     private func canMagnify(_ control: ControlDisplay) -> Bool {
-        !offline && showcase == nil && canControlPreview && navigation.workspace == .camera &&
+        (isDemo || (!offline && showcase == nil)) && canControlPreview && navigation.workspace == .camera &&
             control.streaming && control.frame != nil && control.opticalMagnifySupported &&
             !showsMenu(control) && control.previewIsMenu != true && menuTransition.request == nil &&
             !control.switchingQuality && !control.switchingRecordingFormat && control.cardBrowsePhase == .idle
@@ -2375,7 +2445,7 @@ struct OpticalShowcase {
     }
 
     private func toggleMenu(_ control: ControlDisplay) {
-        guard !offline, showcase == nil, canControlPreview, control.streaming else { return }
+        guard isDemo || (!offline && showcase == nil), canControlPreview, control.streaming else { return }
         guard control.cameraMenuSupported else {
             showMonitorNotice(GH7MacControlSession.flowMenuNotice, kind: .warning)
             return

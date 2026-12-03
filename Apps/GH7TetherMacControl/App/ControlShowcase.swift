@@ -7,6 +7,10 @@ import SwiftUI
 
 @MainActor enum ControlShowcase {
     static func run(output: URL) async throws {
+        if output.lastPathComponent == "stage40-demo" {
+            try await runStage40Demo(output: output)
+            return
+        }
         if output.lastPathComponent == "stage39-ai" {
             try await runStage39(output: output)
             return
@@ -175,41 +179,6 @@ import SwiftUI
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
             .write(to: output.appendingPathComponent("ui-showcase.json"), options: .atomic)
         print("OFFLINE_UI_SHOWCASE_PATH=\(output.path)")
-    }
-
-    private struct RecordingShowcaseFixture: Decodable {
-        struct Format: Decodable { let status: String; let capability: String }
-        let captureLogSHA256: String
-        let formats: [String: Format]
-        let filterStatus: String
-        let filterCapability: String
-
-        func catalog(_ code: String, selecting quality: UInt16? = nil) throws -> GH7RecordingFormatCatalog {
-            guard let format = formats[code] else { throw CocoaError(.fileReadCorruptFile) }
-            var status = try Self.bytes(format.status)
-            if let quality {
-                let header = Data([0x13, 0, 0, 6, 2, 0, 0, 0])
-                guard let record = status.range(of: header), status.count - record.upperBound >= 2 else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                status.replaceSubrange(record.upperBound..<record.upperBound + 2,
-                    with: [UInt8(truncatingIfNeeded: quality), UInt8(quality >> 8)])
-            }
-            guard let catalog = try GH7RecordingFormatParser.catalog(status, capability: Self.bytes(format.capability)),
-                  quality == nil || catalog.current != nil else { throw CocoaError(.fileReadCorruptFile) }
-            return catalog
-        }
-
-        static func bytes(_ hex: String) throws -> Data {
-            let characters = Array(hex.utf8)
-            guard characters.count.isMultiple(of: 2) else { throw CocoaError(.fileReadCorruptFile) }
-            return Data(try stride(from: 0, to: characters.count, by: 2).map { offset in
-                guard let value = UInt8(String(decoding: characters[offset..<offset + 2], as: UTF8.self), radix: 16) else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                return value
-            })
-        }
     }
 
     private static func openGateSample(_ fixture: RecordingShowcaseFixture, highlight: Bool = false) throws -> ControlDisplay {
@@ -1109,6 +1078,44 @@ import SwiftUI
             throw CocoaError(.fileNoSuchFile)
         }
         return url
+    }
+
+    static func demoFixture() throws -> CinemaDemo {
+        let sample = try loadSample()
+        let formats = try JSONDecoder().decode(RecordingShowcaseFixture.self,
+            from: Data(contentsOf: resource("gh7-15ar-wire", type: "json")))
+        guard let sourceFrame = sample.frame, let frame = CinemaDemo.previewFrame(sourceFrame) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let menuFrame = (try? resource("request-8-declared-image", type: "jpg")).flatMap {
+            CGImageSourceCreateWithURL($0 as CFURL, nil)
+        }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        let source = CIImage(cgImage: frame)
+        let light = CIFilter(name: "CIRadialGradient", parameters: [
+            kCIInputCenterKey: CIVector(x: source.extent.width * 0.30, y: source.extent.height * 0.78),
+            "inputRadius0": 12, "inputRadius1": source.extent.width * 0.58,
+            "inputColor0": CIColor(red: 1, green: 0.88, blue: 0.72, alpha: 0.28),
+            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0)
+        ])?.outputImage
+        guard let light, let ghost = CIContext().createCGImage(light.composited(over: source), from: source.extent) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return try CinemaDemo(sample: sample, frame: frame, menuFrame: menuFrame, ghost: ghost, formats: formats)
+    }
+
+    private static func runStage40Demo(output: URL) async throws {
+        let session = GH7MacControlSession.demoSession()
+        let demo = try demoFixture()
+        let capture = try await render(ControlView(session: session, offline: true, demo: demo),
+                                       windowTitle: MacControlApp.demoWindowTitle)
+        let ai = GH7AIAudit.snapshot
+        guard ai.requests == 0, ai.keychainAccesses == 0, CinemaDisplayWakeLock.activeCount == 0 else {
+            throw GH7AIError.unavailable
+        }
+        try writeWirelessShowcase([("01-demo-monitor-main.png", capture)], output: output, session: session,
+            stage: "40-demo", additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "INTERACTIVE_OFFLINE_DEMO", "aiNetworkRequests": ai.requests,
+                       "aiKeychainAccesses": ai.keychainAccesses, "displayWakeLocks": CinemaDisplayWakeLock.activeCount])
     }
 
     private static func runStage39(output: URL) async throws {

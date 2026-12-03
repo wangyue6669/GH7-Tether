@@ -43,6 +43,11 @@ public enum GH7ControlParameter: UInt32, CaseIterable, Sendable {
 public struct GH7Capability: Equatable, Sendable, Codable {
     public let current: UInt32
     public let choices: [UInt32]
+
+    public init(current: UInt32, choices: [UInt32]) {
+        self.current = current
+        self.choices = choices
+    }
 }
 
 public enum GH7CapabilityParser {
@@ -536,6 +541,11 @@ public struct GH7RecordingFormatCatalog: Equatable, Sendable, Codable {
 public struct GH7RecordingFilterState: Equatable, Sendable, Codable {
     public let currentFrameRateRaw: UInt32?
     public let allowedFrameRateRaws: [UInt32]
+
+    public init(currentFrameRateRaw: UInt32?, allowedFrameRateRaws: [UInt32]) {
+        self.currentFrameRateRaw = currentFrameRateRaw
+        self.allowedFrameRateRaws = allowedFrameRateRaws
+    }
 
     public var isFiltered: Bool { currentFrameRateRaw.map { $0 != UInt32.max } ?? false }
 }

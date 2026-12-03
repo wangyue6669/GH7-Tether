@@ -64,6 +64,12 @@ public struct GH7WorkflowChoice: Codable, Equatable, Sendable {
     public let current: UInt32
     public let choices: [UInt32]
 
+    public init(width: Int, current: UInt32, choices: [UInt32]) {
+        self.width = width
+        self.current = current
+        self.choices = choices
+    }
+
     public func permits(_ value: UInt32) -> Bool {
         (width == 2 || width == 4) && choices.count > 1 && choices.contains(value)
             && (width == 4 || value <= UInt16.max)

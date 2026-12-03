@@ -111,6 +111,7 @@ struct CinemaScreeningPreview {
     var zoomed = false
     var exif: String?
     var buffered: [ClosedRange<Double>] = []
+    var interactive = false
 }
 
 @MainActor struct CinemaScreeningRoom: View {
@@ -152,6 +153,8 @@ struct CinemaScreeningPreview {
     @State private var exportAttempt: UUID?
     @State private var exportPending = false
     @State private var zoomed = false
+    @State private var simulatedPlaying = false
+    @State private var simulatedPosition = 0.0
     @State private var pan: CGSize = .zero
     @GestureState private var drag: CGSize = .zero
 
@@ -175,7 +178,17 @@ struct CinemaScreeningPreview {
         .task(id: take?.fileURL) {
             if channel == .takes, preview.image == nil { playback.load(take?.fileURL) }
         }
+        .task(id: simulatedPlaying) {
+            guard preview.interactive, simulatedPlaying, let duration = preview.duration else { return }
+            while simulatedPlaying {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                simulatedPosition = min(duration, simulatedPosition + 0.1 * playback.speed)
+                if simulatedPosition == duration { simulatedPlaying = false }
+            }
+        }
+        .onChange(of: takeID) { resetSimulatedPlayback() }
         .onChange(of: objectID) {
+            resetSimulatedPlayback()
             mediaError = nil
             savedURL = nil
             exportAttempt = nil
@@ -328,17 +341,25 @@ struct CinemaScreeningPreview {
 
     private var transportBar: some View {
         let duration = preview.duration ?? playback.duration
-        let time = preview.duration == nil ? playback.time : preview.position
+        let time = preview.interactive ? simulatedPosition : (preview.duration == nil ? playback.time : preview.position)
+        let playing = preview.interactive ? simulatedPlaying : (playback.playing || preview.duration != nil)
         return HStack(spacing: 10) {
-            pill("", playback.playing || preview.duration != nil ? "pause.fill" : "play.fill",
-                 action: playback.togglePlayback).accessibilityLabel("播放或暂停")
+            pill("", playing ? "pause.fill" : "play.fill") {
+                if preview.interactive {
+                    if simulatedPosition >= duration { simulatedPosition = 0 }
+                    simulatedPlaying.toggle()
+                } else { playback.togglePlayback() }
+            }.accessibilityLabel("播放或暂停")
             if channel == .card {
-                pill("", "chevron.left") { playback.step(-1) }.help("上一帧").accessibilityLabel("上一帧")
-                pill("", "chevron.right") { playback.step(1) }.help("下一帧").accessibilityLabel("下一帧")
+                pill("", "chevron.left") { stepPlayback(-1) }.help("上一帧").accessibilityLabel("上一帧")
+                pill("", "chevron.right") { stepPlayback(1) }.help("下一帧").accessibilityLabel("下一帧")
             }
             Text(CinemaProxyTake.timecode(time)).monospacedDigit()
             ScreeningScrubber(time: time, duration: duration,
-                              buffered: preview.duration == nil ? playback.buffered : preview.buffered) { playback.seek($0) }
+                              buffered: preview.duration == nil ? playback.buffered : preview.buffered) { position in
+                if preview.interactive { simulatedPosition = position }
+                else { playback.seek(position) }
+            }
             Text(CinemaProxyTake.timecode(duration)).monospacedDigit()
             pill("\(playback.speed.formatted())×", "speedometer", action: playback.cycleSpeed)
             Image(systemName: channel == .card ? "speaker.wave.2" : "speaker.slash")
@@ -359,6 +380,18 @@ struct CinemaScreeningPreview {
             pill("", "xmark") { exportPending = false; cancel() }.accessibilityLabel("取消导出")
         }
         .padding(6).background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func resetSimulatedPlayback() {
+        simulatedPlaying = false
+        simulatedPosition = 0
+    }
+
+    private func stepPlayback(_ frames: Int) {
+        if preview.interactive, let duration = preview.duration {
+            simulatedPlaying = false
+            simulatedPosition = min(duration, max(0, simulatedPosition + Double(frames) / 30))
+        } else { playback.step(frames) }
     }
 
     private var filmstrip: some View {

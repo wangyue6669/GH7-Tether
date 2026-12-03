@@ -506,6 +506,11 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         })
     }
 
+    public static func demoSession() -> GH7MacControlSession {
+        GH7MacControlSession(makeTransport: { throw GH7CameraError.cancelled },
+                             logRoot: { throw GH7CameraError.cancelled })
+    }
+
     init(makeTransport: @escaping () throws -> any GH7ControlTransport, logRoot: @escaping () throws -> URL,
          cardCacheRoot: @escaping () throws -> URL = {
              try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

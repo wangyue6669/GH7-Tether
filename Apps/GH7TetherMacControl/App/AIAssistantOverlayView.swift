@@ -7,6 +7,7 @@ import SwiftUI
     let size: CGSize
     let canDiagnose: Bool
     let canUseReference: Bool
+    var simulated = false
     let canChange: (GH7AIDiagnosisItem) -> Bool
     let diagnose: () -> Void
     let saveReference: () -> Void
@@ -208,7 +209,7 @@ import SwiftUI
             if let adjustment = item.cameraAction {
                 if assistant.receipts[item.index] != nil {
                     HStack {
-                        Label(adjustment.parameter == .peaking ? "已更新监看" : "已写入相机", systemImage: "checkmark")
+                        Label(simulated ? "已应用于预览" : (adjustment.parameter == .peaking ? "已更新监看" : "已写入相机"), systemImage: "checkmark")
                             .foregroundStyle(.green)
                         Spacer()
                         Button("撤销") { change(item) }.disabled(assistant.writing || !canChange(item))

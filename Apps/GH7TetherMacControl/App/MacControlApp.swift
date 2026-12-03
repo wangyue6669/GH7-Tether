@@ -8,9 +8,12 @@ import SwiftUI
         let arguments = CommandLine.arguments
         let showcase = arguments.firstIndex(of: "--offline-ui-showcase")
         guard showcase != nil || arguments.contains("--offline-app-audit") else {
-            if !arguments.contains("--offline"),
+            if !CinemaDemoLaunch.requested(), !arguments.contains("--offline"),
                ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] != "1" {
                 UserDefaults.standard.removeObject(forKey: "gh7FrameInterpolation")
+            }
+            if ProcessInfo.processInfo.environment["GH7_CONTROL_VERIFY_STARTUP"] == "1" {
+                NSApplication.shared.setActivationPolicy(.accessory)
             }
             MacControlApp.main()
             return
@@ -46,18 +49,30 @@ import SwiftUI
 
 struct MacControlApp: App {
     static let windowTitle = "LUMIX Control"
+    static let demoWindowTitle = "LUMIX Control · 预览"
 
     @NSApplicationDelegateAdaptor(ControlWindowLifecycle.self) private var lifecycle
     @State private var monitorWindowVisible = true
+    @State private var demoEnabled = CinemaDemoLaunch.requested()
+
+    private var offline: Bool {
+        CommandLine.arguments.contains("--offline") || ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] == "1"
+    }
 
     var body: some Scene {
         Window(Self.windowTitle, id: "control") {
-            ControlView(session: lifecycle.session, offline: CommandLine.arguments.contains("--offline") ||
-                    ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] == "1",
+            Group {
+                if demoEnabled {
+                    CinemaDemoWindow()
+                } else {
+                    ControlView(session: lifecycle.session, offline: offline,
                         bootReplay: lifecycle.bootReplay.eraseToAnyPublisher(),
                         proxyRecorder: lifecycle.proxyRecorder, displayWakeLock: lifecycle.displayWakeLock)
-                .environment(\.gh7MonitorWindowVisible, monitorWindowVisible)
-                .background(WindowAttachment(lifecycle: lifecycle, visible: $monitorWindowVisible))
+                        .task { await ControlAppAudit.verifyWindowStartup(mode: "normal", session: lifecycle.session) }
+                }
+            }
+            .environment(\.gh7MonitorWindowVisible, monitorWindowVisible)
+            .background(WindowAttachment(lifecycle: lifecycle, visible: $monitorWindowVisible))
         }
         .defaultSize(width: CinemaMonitorWidth.defaultWindow, height: 840)
         .commands {
@@ -66,12 +81,61 @@ struct MacControlApp: App {
                 SafeDisconnectItem(session: lifecycle.session)
             }
             CinemaFocusCommands()
+            CinemaDemoCommands(enabled: $demoEnabled, session: lifecycle.session)
         }
         Settings {
-            AISettingsView(offline: CommandLine.arguments.contains("--offline") ||
-                ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] == "1")
+            AISettingsView(offline: offline || demoEnabled)
+                .id(demoEnabled)
                 .navigationTitle("LUMIX Control 设置")
                 .preferredColorScheme(.dark)
+        }
+    }
+}
+
+private struct CinemaDemoAvailableKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
+extension FocusedValues {
+    var canToggleCinemaDemo: Bool? {
+        get { self[CinemaDemoAvailableKey.self] }
+        set { self[CinemaDemoAvailableKey.self] = newValue }
+    }
+}
+
+private struct CinemaDemoCommands: Commands {
+    @FocusedValue(\.canToggleCinemaDemo) private var canToggle
+    @Binding var enabled: Bool
+    @ObservedObject var session: GH7MacControlSession
+
+    private var available: Bool { session.phase == .disconnected && session.canExit && (enabled || canToggle == true) }
+
+    var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            Toggle("无相机 UI 预览", isOn: Binding(get: { enabled }, set: { if available { enabled = $0 } }))
+                .keyboardShortcut("d", modifiers: [.command, .option])
+                .disabled(!available)
+        }
+    }
+}
+
+@MainActor private struct CinemaDemoWindow: View {
+    @StateObject private var session = GH7MacControlSession.demoSession()
+    @State private var demo = try? ControlShowcase.demoFixture()
+
+    var body: some View {
+        if let demo {
+            ControlView(session: session, offline: true, demo: demo)
+                .navigationTitle(MacControlApp.demoWindowTitle)
+                .task { await ControlAppAudit.verifyWindowStartup(mode: "demo", session: session) }
+        } else {
+            ContentUnavailableView("预览暂不可用", systemImage: "camera",
+                description: Text("未能读取示例素材。可从菜单关闭预览后再试。"))
+                .frame(minWidth: CinemaMonitorWidth.minimumWindow, minHeight: 590)
+                .focusedSceneValue(\.canToggleCinemaDemo, true)
+                .task {
+                    if ProcessInfo.processInfo.environment["GH7_CONTROL_VERIFY_STARTUP"] == "1" { exit(1) }
+                }
         }
     }
 }
@@ -179,7 +243,9 @@ private struct ReplayBootItem: View {
     let session = GH7MacControlSession()
     let bootReplay = PassthroughSubject<Void, Never>()
     let displayWakeLock = CinemaDisplayWakeLock()
-    let proxyRecorder = CinemaProxyRecorder(automaticCleanup: !CommandLine.arguments.contains("--offline"))
+    let proxyRecorder = CinemaProxyRecorder(automaticCleanup: !CinemaDemoLaunch.requested() &&
+        !CommandLine.arguments.contains("--offline") && ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] != "1" &&
+        ProcessInfo.processInfo.environment["GH7_CONTROL_VERIFY_STARTUP"] != "1")
     private var terminating = false
     private var closing = false
 

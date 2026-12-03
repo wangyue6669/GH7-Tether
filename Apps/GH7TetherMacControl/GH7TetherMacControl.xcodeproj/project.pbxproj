@@ -29,6 +29,7 @@
 		5F0E3A3306D94CF733A9F350 /* DiagnosticsDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9828D6E9F685BC914B1258EC /* DiagnosticsDrawer.swift */; };
 		678BF588D22580C448FCA126 /* CinemaMonitorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A5C35E36A37973F2875A32A /* CinemaMonitorControls.swift */; };
 		7E61420AD56B836F44443210 /* RecordingFormatSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96F9D0F00DBFE5168B8546FC /* RecordingFormatSheet.swift */; };
+		7E824918756523321976EE5B /* CinemaDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 186B6760E055219D76C9F091 /* CinemaDemo.swift */; };
 		8BCBB82E73D56934DF06A48C /* MenuRetinaEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 013114C42BCE5A4BA11067C6 /* MenuRetinaEnhancer.swift */; };
 		9141CAA6E9EAB43FA163B990 /* CinemaStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 043548A0B599B9B4D9F451A4 /* CinemaStyle.swift */; };
 		9B686D1376E2ED3C42C9BCD3 /* CinemaHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30CAC6A4A1E59354C1CE1EB6 /* CinemaHUD.swift */; };
@@ -46,6 +47,7 @@
 		ADC994D0E4604B819517CA3C /* CinemaScreeningPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FED39EA1CCACA14A7648CBB0 /* CinemaScreeningPlayer.swift */; };
 		B276B429D75091D41D7E9805 /* request-8-declared-image.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 54BB0E649FA5D4800D22D8C1 /* request-8-declared-image.jpg */; };
 		B4E1728D75B30B5D0CAD14FB /* GH7WorkflowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCBC6662C9D85CDD912FFBE3 /* GH7WorkflowViews.swift */; };
+		BD014393FF4913CED387672A /* CinemaDemoRecordingFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D2797DB538388653EAAACAF /* CinemaDemoRecordingFixture.swift */; };
 		BE95E551D118D48EF376FC79 /* CinemaBootTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D6F27B15EDB7544B97653B6 /* CinemaBootTimeline.swift */; };
 		C1B29F6627018072D49DC3DA /* ControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4FB033BF7D02C4023F7EA1A /* ControlView.swift */; };
 		C43BADF5B488B8E718B2ED10 /* request-19-inData.bin in Resources */ = {isa = PBXBuildFile; fileRef = 0B4A3A3FCB5706574952C923 /* request-19-inData.bin */; };
@@ -75,6 +77,7 @@
 		0B4A3A3FCB5706574952C923 /* request-19-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-19-inData.bin"; sourceTree = "<group>"; };
 		11AE0BC80E11E06101B6217D /* CinemaStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaStage.swift; sourceTree = "<group>"; };
 		161ED3A3722158119DE13F30 /* request-9-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-9-inData.bin"; sourceTree = "<group>"; };
+		186B6760E055219D76C9F091 /* CinemaDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaDemo.swift; sourceTree = "<group>"; };
 		1DE89BFC5E13F80A130B2B08 /* CinemaOptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaOptics.swift; sourceTree = "<group>"; };
 		1F179832DE2CDB7A3CD486DB /* CinemaWindowPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaWindowPresentation.swift; sourceTree = "<group>"; };
 		28058EBFEF2F6925252431FC /* FocusRockerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusRockerBar.swift; sourceTree = "<group>"; };
@@ -91,6 +94,7 @@
 		59A193757C84BA89242925B6 /* request-15-inData.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = "request-15-inData.bin"; sourceTree = "<group>"; };
 		5A32E1B2B7F7BE54592C9567 /* GH7TetherMacControl */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GH7TetherMacControl; path = .; sourceTree = SOURCE_ROOT; };
 		5A5C35E36A37973F2875A32A /* CinemaMonitorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaMonitorControls.swift; sourceTree = "<group>"; };
+		5D2797DB538388653EAAACAF /* CinemaDemoRecordingFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaDemoRecordingFixture.swift; sourceTree = "<group>"; };
 		5D6F27B15EDB7544B97653B6 /* CinemaBootTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaBootTimeline.swift; sourceTree = "<group>"; };
 		62CC7318ED3D055D3F92B7D5 /* CinemaOpticalRevealView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaOpticalRevealView.swift; sourceTree = "<group>"; };
 		650C3EBF0304DDD74C9D66FF /* GH7TetherMacControl.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GH7TetherMacControl.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -220,6 +224,8 @@
 				3C562675023433487F5B1F53 /* CinemaAIController.swift */,
 				99C2A209DED21C4A3169AC33 /* CinemaAudioMeter.swift */,
 				5D6F27B15EDB7544B97653B6 /* CinemaBootTimeline.swift */,
+				186B6760E055219D76C9F091 /* CinemaDemo.swift */,
+				5D2797DB538388653EAAACAF /* CinemaDemoRecordingFixture.swift */,
 				DDEF8C438F08652DD999D1C8 /* CinemaExposureDial.swift */,
 				4F5C4079B5F64DD21C0F0F01 /* CinemaHistogram.swift */,
 				8119D93BAFFF9DDF758C94B6 /* CinemaMenuTransition.swift */,
@@ -389,6 +395,8 @@
 				A6D89DD7BEC57A6DD9CDFBBA /* CinemaAudioMeter.swift in Sources */,
 				5A34C8E3DEB2F03068327C1B /* CinemaBootSplashView.swift in Sources */,
 				BE95E551D118D48EF376FC79 /* CinemaBootTimeline.swift in Sources */,
+				7E824918756523321976EE5B /* CinemaDemo.swift in Sources */,
+				BD014393FF4913CED387672A /* CinemaDemoRecordingFixture.swift in Sources */,
 				2424F0EE2022864978C8AEA3 /* CinemaExposureDial.swift in Sources */,
 				2FF4CD42F33A4563C7ADF58F /* CinemaGateTransition.swift in Sources */,
 				9B686D1376E2ED3C42C9BCD3 /* CinemaHUD.swift in Sources */,

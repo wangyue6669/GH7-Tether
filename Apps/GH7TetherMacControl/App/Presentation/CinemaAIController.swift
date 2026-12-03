@@ -41,7 +41,7 @@ import SwiftUI
         }
         ghostFrame = showcase?.ghostFrame
         self.diagnoseFrame = diagnoseFrame ?? Self.requestDiagnosis
-        enabled = showcase != nil
+        enabled = showcase?.initiallyEnabled ?? false
         scanPosition = showcase?.scanPosition
         phase = showcase?.phase ?? .idle
         setGhostOpacity(showcase?.ghostOpacity ?? Self.defaultGhostOpacity)
@@ -258,6 +258,7 @@ struct AIShowcase {
     var ghostOpacity = AIAssistantController.defaultGhostOpacity
     var phase: AIAssistantController.Phase = .idle
     var scanPosition: CGFloat?
+    var initiallyEnabled = true
 }
 
 enum AIConfigurationStorage {
