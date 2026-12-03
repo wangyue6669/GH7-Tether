@@ -64,7 +64,7 @@ public enum GH7AIError: LocalizedError, Equatable {
             guard let detail, detail.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else { return advice }
             return GH7UserNotice.plain(detail, fallback: advice)
         case .network: return "无法连接模型服务，请检查服务地址与运行状态。"
-        case .unavailable: return "当前相机会话无法写入该参数。"
+        case .unavailable: return "当前无法调整这项相机设置。"
         case .staleAdjustment: return "相机参数或可用档位已改变，请重新诊断。"
         case .unconfirmedWrite: return "相机尚未确认新设置，请刷新后核对。"
         }

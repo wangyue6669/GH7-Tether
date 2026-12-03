@@ -19,8 +19,8 @@ import SwiftUI
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if assistant.pending || assistant.previewPending {
-                AIScanLine(size: size, reduceMotion: reduceMotion)
+            if assistant.previewPending || assistant.phase == .diagnosing {
+                AIScanLine(size: size, reduceMotion: reduceMotion, fixedPosition: assistant.scanPosition)
                     .transition(.opacity)
             }
             if assistant.showsDiagnosis, let item = assistant.selection {
@@ -62,7 +62,7 @@ import SwiftUI
                     Text(notice).font(.system(size: 12)).padding(9)
                         .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
                         .transition(pop)
-                } else if assistant.showsDiagnosis && assistant.result?.items.isEmpty == true {
+                } else if assistant.showsDiagnosis && assistant.result?.items.isEmpty == true && !assistant.pending {
                     Text("当前画面暂无明显问题").font(.system(size: 12)).padding(9)
                         .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
                         .transition(pop)
@@ -74,8 +74,7 @@ import SwiftUI
         }
         .frame(width: size.width, height: size.height)
         .foregroundStyle(.white)
-        .animation(motion, value: assistant.previewPending)
-        .animation(motion, value: assistant.pending)
+        .animation(motion, value: assistant.phase)
         .animation(motion, value: assistant.selection?.id)
         .animation(motion, value: assistant.result)
         .animation(motion, value: assistant.receipts)
@@ -124,7 +123,7 @@ import SwiftUI
             separator
             HStack(spacing: 4) {
                 ForEach(1...3, id: \.self) { number in
-                    let available = assistant.result?.items.contains { $0.index == number } == true
+                    let available = assistant.showsDiagnosis && assistant.result?.items.contains { $0.index == number } == true
                     Button { assistant.selected = number } label: {
                         Text(symbol(number))
                             .font(.system(size: 16, weight: .medium))
@@ -142,20 +141,30 @@ import SwiftUI
             }
             separator
             Button(action: diagnose) {
-                Label("再看一眼", systemImage: "sparkle")
-                    .foregroundStyle(CinemaColor.cinemaBlue)
-                    .lineLimit(1)
-                    .fixedSize()
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkle")
+                    Text(refreshTitle)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                }
+                .foregroundStyle(CinemaColor.cinemaBlue)
             }
+            .help(assistant.pending ? "取消本次请求并重新看一眼" : "再看一眼")
+            .accessibilityLabel(assistant.phase == .comparingPreview ? "正在对照预演图整理布光点，轻点重新开始" : "再看一眼")
             .disabled(!canDiagnose || assistant.writing)
         }
+    }
+
+    private var refreshTitle: String {
+        guard assistant.phase == .comparingPreview else { return "再看一眼" }
+        return compact ? "整理布光点…" : "正在对照预演图整理布光点…"
     }
 
     private var overlayControls: some View {
         Group {
             if assistant.previewPending {
                 Button(action: assistant.cancelPreview) {
-                    Label("叠图生成中…", systemImage: "xmark.circle")
+                    Label("生成预演图中…", systemImage: "xmark.circle")
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -288,18 +297,20 @@ struct AIGhostPreview: View {
 private struct AIScanLine: View {
     let size: CGSize
     let reduceMotion: Bool
+    let fixedPosition: CGFloat?
     @State private var travel = false
 
     var body: some View {
-        LinearGradient(colors: [.clear, .blue.opacity(0.24), .white.opacity(0.55), .blue.opacity(0.24), .clear],
+        let progress = fixedPosition ?? (reduceMotion ? 0.5 : (travel ? 0.98 : 0.02))
+        return LinearGradient(colors: [.clear, .blue.opacity(0.24), .white.opacity(0.55), .blue.opacity(0.24), .clear],
                        startPoint: .leading, endPoint: .trailing)
             .frame(width: size.width, height: 1)
             .shadow(color: .blue.opacity(0.24), radius: 5)
-            .position(x: size.width / 2, y: reduceMotion ? size.height / 2 : (travel ? size.height - 2 : 2))
+            .position(x: size.width / 2, y: size.height * progress)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {
-                guard !reduceMotion else { return }
+                guard !reduceMotion, fixedPosition == nil else { return }
                 withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: false)) { travel = true }
             }
     }

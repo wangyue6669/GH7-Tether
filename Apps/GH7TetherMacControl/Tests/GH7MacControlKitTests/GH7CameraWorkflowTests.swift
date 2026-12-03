@@ -156,7 +156,7 @@ final class GH7CameraWorkflowTests: XCTestCase {
         let clock = GH7CameraClock([2026, 11, 30, 16, 42])
         let old = GH7CameraClock([2026, 11, 30, 16, 20])
         let baseline = try tlv(0x08000018, words([1])) + tlv(0x08000011, words(old.words))
-        for code: UInt16 in [0x201d, 0x2002] {
+        for code: UInt16 in [0x2019, 0x201d, 0x2002] {
             let engine = GH7CameraWorkflow()
             var requests: [GH7CommandRecipe] = []
             try await engine.perform(.setLCDVisible(false), video: true) { recipe in
@@ -167,7 +167,7 @@ final class GH7CameraWorkflowTests: XCTestCase {
             XCTAssertEqual(requests.map(\.opcode), [0x940a, 0x940b])
             XCTAssertEqual(requests.last?.outData, try tlv(0x08000018, words([0])))
             XCTAssertEqual(engine.state.lcdVisible, true)
-            XCTAssertEqual(engine.state.feedback, "当前拍摄模式下无法调整背屏。")
+            XCTAssertEqual(engine.state.feedback, GH7UserNotice.rejected(code))
         }
         var clockReads = 0
         try await engine.perform(.syncClock(clock), video: true) { recipe in
@@ -243,7 +243,7 @@ final class GH7CameraWorkflowTests: XCTestCase {
         XCTAssertEqual(packets.map(\.opcode), [0x9403])
         XCTAssertEqual(packets.first?.outData, try tlv(0x02000054, words([0x8009])))
         XCTAssertEqual(engine.state.value(.wbGM), 0)
-        XCTAssertEqual(engine.state.feedback, "当前白平衡模式不支持调整色偏。")
+        XCTAssertEqual(engine.state.feedback, GH7UserNotice.rejected(0x201d))
         try await engine.perform(.set(.wbGM, 0x800a), video: true) { _ in XCTFail("±10 is outside the fallback"); return Data() }
     }
 

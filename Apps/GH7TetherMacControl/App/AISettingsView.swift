@@ -141,6 +141,8 @@ struct AISettingsView: View {
                 guard testID == id, !Task.isCancelled else { return }
                 apiKey = ""
                 show("连接成功，配置已自动保存")
+            } catch is CancellationError {
+                return
             } catch {
                 guard testID == id, !Task.isCancelled else { return }
                 show((error as? GH7AIError)?.localizedDescription ?? "连接测试未完成，请重试。", failed: true)

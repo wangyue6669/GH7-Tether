@@ -7,8 +7,6 @@ struct DiagnosticsDrawer: View {
     @State private var copied: UUID?
     let entries: [GH7ControlLogEntry]
     let url: URL?
-    let dismiss: () -> Void
-    var embedded = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,16 +26,12 @@ struct DiagnosticsDrawer: View {
                 .buttonStyle(CinemaButtonStyle())
                 .font(.system(size: 11))
                 .disabled(url == nil)
-                if embedded {
-                    Button("打开日志目录", systemImage: "folder") {
-                        if let url { NSWorkspace.shared.activateFileViewerSelecting([url.deletingLastPathComponent()]) }
-                    }
-                    .buttonStyle(CinemaButtonStyle())
-                    .font(.system(size: 11))
-                    .disabled(url == nil)
-                } else {
-                    CinemaIconButton(icon: "xmark", title: "关闭日志（Esc）", action: dismiss)
+                Button("打开日志目录", systemImage: "folder") {
+                    if let url { NSWorkspace.shared.activateFileViewerSelecting([url.deletingLastPathComponent()]) }
                 }
+                .buttonStyle(CinemaButtonStyle())
+                .font(.system(size: 11))
+                .disabled(url == nil)
             }
             .padding(.horizontal, 12)
             Rectangle().fill(CinemaColor.line).frame(height: 1)
@@ -126,7 +120,7 @@ struct CinemaSettingsStage: View {
                 .modifier(SettingsCard())
                 .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: proxyBytes)
                 DisclosureGroup("高级 · 开发者诊断", isExpanded: $showsDiagnostics) {
-                    DiagnosticsDrawer(entries: control.logs, url: control.logURL, dismiss: {}, embedded: true)
+                    DiagnosticsDrawer(entries: control.logs, url: control.logURL)
                         .padding(.top, 10)
                 }
                 .modifier(SettingsCard())

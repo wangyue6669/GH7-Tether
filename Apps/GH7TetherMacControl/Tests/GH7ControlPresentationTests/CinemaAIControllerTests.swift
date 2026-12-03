@@ -87,6 +87,27 @@ import XCTest
         XCTAssertEqual(AIConfigurationStorage.load(defaults), original)
     }
 
+    func testCancelledConnectionSkipsCredentialAccessAndSaving() async throws {
+        let suite = "GH7AISettings." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let configuration = GH7AIConfiguration(backend: .openAICompatible, model: "vision")
+        let service = GH7AIAssistantService(transport: TestTransport(status: 200, expectedKey: "mock"))
+        let connection = Task { @MainActor in
+            try await AIConfigurationStorage.testAndSave(configuration, newKey: "", service: service,
+                defaults: defaults, loadKey: { _ in XCTFail("cancelled test must not load a key"); return "mock" },
+                saveKey: { _, _ in XCTFail("cancelled test must not save a key") })
+        }
+        connection.cancel()
+
+        do {
+            try await connection.value
+            XCTFail("connection unexpectedly succeeded")
+        } catch is CancellationError {
+            XCTAssertNil(defaults.string(forKey: "ai.backend"))
+        }
+    }
+
     private struct TestTransport: GH7AIHTTPTransport {
         let status: Int
         let expectedKey: String

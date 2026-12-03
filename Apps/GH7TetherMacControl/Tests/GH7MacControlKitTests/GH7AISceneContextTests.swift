@@ -34,8 +34,8 @@ final class GH7AISceneContextTests: XCTestCase {
         let context = GH7AISceneContext(metadata: ["机型": "DC-GH7"], allowedValues: [.iso: [320, 400]])
         let frame = try makeFrame(width: 2, height: 2, left: 0, right: 255)
         let luma = GH7AILumaSummary.measure(frame)
-        let product = context.prompt(preset: .productBRoll, luma: luma, compareReference: true)
-        let portrait = context.prompt(preset: .talkingHead, luma: luma, compareReference: false)
+        let product = context.prompt(preset: .productBRoll, luma: luma, comparison: .savedReference(frame))
+        let portrait = context.prompt(preset: .talkingHead, luma: luma, comparison: .liveFrame)
         XCTAssertTrue(product.contains("不要按普通亮调审美盲目提亮"))
         XCTAssertTrue(product.contains("左边是参考帧，右边是当前帧"))
         XCTAssertTrue(product.contains("50.00%"))
@@ -43,6 +43,28 @@ final class GH7AISceneContextTests: XCTestCase {
         XCTAssertTrue(product.contains("400=ISO 400"))
         XCTAssertTrue(portrait.contains("眼神光"))
         XCTAssertFalse(portrait.contains("左边是参考帧"))
+    }
+
+    func testGeneratedComparisonJPEGUsesLiveGeometryAndOrdersLiveBeforeTarget() throws {
+        let live = try makeFrame(width: 1920, height: 1080, left: 0, right: 0)
+        // A model may return a different aspect ratio from the live feed.
+        let target = try makeFrame(width: 512, height: 512, left: 255, right: 255)
+        let comparison = GH7AIDiagnosisComparison.generatedTarget(target)
+        let jpeg = try XCTUnwrap(GH7AIFrameEncoding.diagnosisJPEG(frame: live, comparison: comparison))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        let pair = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(pair.width, 1600)
+        XCTAssertEqual(pair.height, 450)
+        let left = try XCTUnwrap(pair.cropping(to: CGRect(x: 0, y: 0, width: 800, height: 450)))
+        let right = try XCTUnwrap(pair.cropping(to: CGRect(x: 800, y: 0, width: 800, height: 450)))
+        XCTAssertLessThan(try XCTUnwrap(GH7AILumaSummary.measure(left)).average, 5)
+        XCTAssertGreaterThan(try XCTUnwrap(GH7AILumaSummary.measure(right)).average, 250)
+
+        let prompt = GH7AISceneContext().prompt(preset: .general, luma: nil, comparison: comparison)
+        XCTAssertTrue(prompt.contains("左图是实拍原图，右图是刚生成的目标预演图"))
+        XCTAssertTrue(prompt.contains("所有 region 坐标只以左侧实拍原图为基准"))
+        XCTAssertTrue(prompt.contains("严禁建议与右图相反的光向"))
+        for cue in ["主光方向", "轮廓光位置", "被压暗的区域", "穿帮位置"] { XCTAssertTrue(prompt.contains(cue)) }
     }
 
     private func makeFrame(width: Int, height: Int, left: UInt8, right: UInt8) throws -> CGImage {

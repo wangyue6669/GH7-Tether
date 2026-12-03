@@ -439,7 +439,7 @@ private final class GH7WirelessLink {
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         guard handshaken else {
-            if now - startedAt > 8 { close(error: "等待无线握手超时。") }
+            if now - startedAt > 8 { close(error: "无线连接超时，请重试。") }
             return
         }
         guard now - lastTraffic < 12 else {
@@ -614,7 +614,7 @@ public final class GH7WirelessTransmitter: ObservableObject {
             return
         }
         guard let hello = GH7WirelessHello.decode(packet, expecting: .receiver) else {
-            link.close(error: "无线接收端握手无效。")
+            link.close(error: "无法连接接收端，请重新连接。")
             return
         }
         access.admit(id)
@@ -892,7 +892,7 @@ public final class GH7WirelessReceiver: ObservableObject {
         guard let index = peers.firstIndex(where: { $0.id == id }) else { session.close(); return }
         if identity == nil {
             guard let hello = GH7WirelessHello.decode(packet, expecting: .transmitter) else {
-                session.close(error: "无线发射端握手无效。")
+                session.close(error: "无法连接无线主机，请重新连接。")
                 return
             }
             identity = hello

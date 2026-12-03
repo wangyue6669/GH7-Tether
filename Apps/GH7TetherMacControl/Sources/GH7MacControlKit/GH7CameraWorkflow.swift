@@ -633,15 +633,7 @@ extension GH7WorkflowCodec {
                 try await syncClock(clock, exchange: exchange)
             }
         } catch GH7CameraError.responseCode(let code) {
-            switch action {
-            case .setLCDVisible: state.feedback = "当前拍摄模式下无法调整背屏。"
-            case .syncClock: state.feedback = "相机当前模式不支持同步时间。"
-            case .set(let p, _) where p.isWBOffset:
-                state.feedback = code == 0x2019 ? GH7UserNotice.rejected(code) : "当前白平衡模式不支持调整色偏。"
-            case .set(let p, _) where p.group == 0x020001f0:
-                state.feedback = code == 0x2019 ? GH7UserNotice.rejected(code) : "相机当前模式无法调整这项设置。"
-            default: state.feedback = GH7UserNotice.rejected(code)
-            }
+            state.feedback = GH7UserNotice.rejected(code)
         }
     }
 
@@ -661,7 +653,7 @@ extension GH7WorkflowCodec {
             choice = state.choice(parameter)
         }
         guard let choice, let command = try GH7WorkflowCodec.setter(parameter, value: value, choice: choice) else {
-            state.feedback = parameter.group == 0x020001f0 ? "相机当前仅只读。" : "当前模式或固件未提供此档位。"
+            state.feedback = parameter.group == 0x020001f0 ? "相机当前无法调整这项设置。" : GH7UserNotice.unavailableQuality
             return
         }
         if state.value(parameter) == value { return }
@@ -677,7 +669,7 @@ extension GH7WorkflowCodec {
         } else {
             readGroup(try await exchange(GH7WorkflowCodec.read(root: parameter.group)), root: parameter.group)
         }
-        state.feedback = state.value(parameter) == value ? "相机已确认。" : "相机尚未回读确认，请刷新后核对。"
+        state.feedback = state.value(parameter) == value ? "相机已确认。" : "相机尚未确认新设置，请刷新后核对。"
         requestRefresh()
     }
 
@@ -733,11 +725,11 @@ extension GH7WorkflowCodec {
         state.lcdReadbackConfirmed = false
         try await readLCDSettings(exchange)
         if state.lcdReadbackConfirmed != true {
-            state.feedback = "相机已接受背屏命令，未回读到可见性记录。"
+            state.feedback = "相机尚未确认背屏状态。"
         } else if state.lcdVisible == visible {
             state.feedback = visible ? "背屏已开启。" : "背屏已关闭。"
         } else {
-            state.feedback = "回读的背屏状态与命令不一致。"
+            state.feedback = "背屏状态未按预期改变，请检查相机。"
         }
     }
 

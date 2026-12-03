@@ -369,8 +369,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             guard revision == focusMotionRevision else { return false }
             cancelCinemaFocus(invalidate: code == 0x201d)
             if !stopRequested {
-                lastError = code == 0x201d ? Self.cinemaFocusMFNotice
-                    : GH7UserNotice.rejected(code)
+                lastError = GH7UserNotice.rejected(code)
             }
             return false
         }
@@ -386,8 +385,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         } catch GH7CameraError.responseCode(let code) where transport?.canContinueAfterRejection == true {
             cinemaMotorStopPending = false
             cancelCinemaFocus(invalidate: true)
-            lastError = code == 0x201d ? Self.cinemaFocusMFNotice
-                : GH7UserNotice.rejected(code)
+            if !cleanup { lastError = GH7UserNotice.rejected(code) }
         }
     }
 
@@ -634,7 +632,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         } else if actions.count < 32 {
             actions.append(queued)
         } else {
-            lastError = "相机正忙，请稍后再试。"
+            lastError = GH7UserNotice.rejected(0x2019)
         }
     }
 
@@ -1453,7 +1451,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             nextPreviewAt = max(nextPreviewAt, now() + 0.025)
         }
         if flowRecovery.hasTimedOut(at: now()) {
-            throw GH7CameraError.unverified("相机持续忙碌或未返回图像。")
+            throw GH7CameraError.unverified(phase == .connecting ? GH7UserNotice.missingPreview : "相机暂未返回画面，请重新连接。")
         }
         return false
     }
@@ -2006,7 +2004,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             let data = try await exchange(GH7FlowPlaybackCommand.clipInfo(handle)).data
             guard !stopRequested, !disconnectAfterOpticalEnd else { return }
             let clip = try GH7FlowClipRecord.parse(data, cameraModel: device.model)
-            guard clip.handle == handle else { throw GH7CameraError.malformed("回放列表读取异常，请重新进入媒体页。") }
+            guard clip.handle == handle else { throw GH7CameraError.malformed(GH7UserNotice.playbackListUnavailable) }
             flowPlayback.ingest(clip, thumbnail: thumbnail)
         } catch GH7CameraError.responseCode where transport?.canContinueAfterRejection == true {
             // A removed or unavailable card object does not interrupt live preview.
@@ -2045,7 +2043,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 throw GH7CameraError.unverified(GH7UserNotice.playbackUnavailable)
             }
         } else if !cleanup { try checkStop() }
-        guard nextTID < UInt32.max else { throw GH7CameraError.unverified("连接已超时，请重新连接相机。") }
+        guard nextTID < UInt32.max else { throw GH7CameraError.timeout }
         let tid = nextTID
         nextTID += 1
         let began = now()

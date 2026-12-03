@@ -378,9 +378,13 @@ struct CinemaScreeningPreview {
                                  selected: item.id == objectID) { selectObject(item.id) }.id(item.id)
                         }
                         if hasMore {
+                            let pageTrigger = CinemaCardPagination.automaticTrigger(
+                                filter: cardFilter.wrappedValue, objectCount: objects.count)
                             pill("加载更多", "ellipsis", action: loadMore).disabled(loading || progress != nil)
-                                .task(id: CinemaCardPagination.automaticTrigger(filter: cardFilter.wrappedValue, objectCount: objects.count)) {
-                                    if cardFilter.wrappedValue == .all && !loading && progress == nil { loadMore() }
+                                .task(id: pageTrigger) {
+                                    guard pageTrigger != nil, cardFilter.wrappedValue == .all,
+                                          !Task.isCancelled, !loading, progress == nil else { return }
+                                    loadMore()
                                 }
                         }
                     }

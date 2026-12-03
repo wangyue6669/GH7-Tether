@@ -147,6 +147,26 @@ public struct GH7AILumaSummary: Equatable, Sendable {
     }
 }
 
+public enum GH7AIDiagnosisComparison: Sendable {
+    case liveFrame
+    case savedReference(CGImage)
+    case generatedTarget(CGImage)
+
+    fileprivate var instructions: String {
+        switch self {
+        case .liveFrame:
+            return "区域坐标相对于当前单帧；没有明确位置可省略 region。"
+        case .savedReference:
+            return "左边是参考帧，右边是当前帧。比对亮度、色温、机位高度与主体角度；区域坐标仅相对右侧当前帧的实际画幅；没有明确位置可省略 region。"
+        case .generatedTarget:
+            return """
+            左图是实拍原图，右图是刚生成的目标预演图。以右图为唯一目标，只标注右图确实出现的光线和背景变化。逐项比较主光方向、轮廓光位置、被压暗的区域、以及已清理的穿帮位置。方向以镜头和两张图的同一画面坐标为准；严禁建议与右图相反的光向，不确定的变化宁可省略。
+            在左图的对应受光或清理位置打 1–3 个标点。每条用大白话说明怎么摆真实灯具、挡光、清穿帮或调整相机参数，把左图拍成右图。所有 region 坐标只以左侧实拍原图为基准，左图左上为 (0,0)，右下为 (1,1)，不使用整张拼图或右图坐标。每条必须填写对应的 region，找不到可核对的位置就省略该条。预设仅用于语气和取舍，不能推翻右图里的可见证据。
+            """
+        }
+    }
+}
+
 public struct GH7AISceneContext: Sendable {
     public let metadata: [String: String]
     public let allowedValues: [GH7AIParameter: [UInt32]]
@@ -156,7 +176,7 @@ public struct GH7AISceneContext: Sendable {
         self.allowedValues = allowedValues
     }
 
-    public func prompt(preset: GH7AIShootingPreset, luma: GH7AILumaSummary?, compareReference: Bool) -> String {
+    public func prompt(preset: GH7AIShootingPreset, luma: GH7AILumaSummary?, comparison: GH7AIDiagnosisComparison) -> String {
         let facts = metadata.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "，")
         let measurements = luma.map {
             String(format: "当前帧高光 >245 占 %.2f%%，暗部 <12 占 %.2f%%，平均亮度 %.1f/255。",
@@ -169,10 +189,10 @@ public struct GH7AISceneContext: Sendable {
         return """
         你是一名片场副导。用简体中文，给出最多 3 条可立即执行的建议。\(preset.reviewBrief)
         优先用 ① 主光、② 轮廓光、③ 穿帮清理组织空间标点。灯位建议写清相对镜头或主体的方位、灯头高度、柔硬和相对强弱；清理建议指出画面哪一处有什么、应移走或遮住什么。不要编造不可见的物件；将虚线框落在受光或需清理的画面区域，而非画外灯具位置。
-        \(compareReference ? "左边是参考帧，右边是当前帧。比对亮度、色温、机位高度与主体角度；区域坐标仅相对右侧当前帧的实际画幅。" : "区域坐标相对于当前单帧。")
+        \(comparison.instructions)
         机身上下文：\(facts)。\(measurements)
         只回复 JSON 对象 {"items":[{"index":1,"severity":"high","title":"短标题","advice":"具体操作","region":{"x":0.2,"y":0.2,"width":0.3,"height":0.3},"cameraAction":{"parameter":"iso","value":400}}]}。
-        编号 1–3 唯一，severity 用 high、medium 或 low，标题不超过 16 字，建议 1–2 句。归一化区域从左上角起算，没有明确位置可省略 region。无明显问题返回 {"items":[]}。
+        编号 1–3 唯一，severity 用 high、medium 或 low，标题不超过 16 字，建议 1–2 句。归一化区域从左上角起算。无明显问题返回 {"items":[]}。
         cameraAction 可省略。只使用下表明确允许的参数和值，value 必须是原始整数。峰值只影响本地监看。
         \(allowed.isEmpty ? "本次没有可写参数。" : allowed)
         """
@@ -188,11 +208,13 @@ public enum GH7AIFrameEncoding {
         composite(current: current, reference: reference, maxWidth: reference == nil ? 1600 : 800)
     }
 
-    private static func composite(current: CGImage, reference: CGImage?, maxWidth: Int) -> CGImage? {
-        let cellWidth = min(maxWidth, current.width)
-        let scale = min(Double(cellWidth) / Double(current.width), 1600 / Double(current.height))
-        let width = max(1, Int(Double(current.width) * scale))
-        let height = max(1, Int(Double(current.height) * scale))
+    private static func composite(current: CGImage, reference: CGImage?, maxWidth: Int,
+                                  sizingFrame: CGImage? = nil) -> CGImage? {
+        let sizing = sizingFrame ?? current
+        let cellWidth = min(maxWidth, sizing.width)
+        let scale = min(Double(cellWidth) / Double(sizing.width), 1600 / Double(sizing.height))
+        let width = max(1, Int(Double(sizing.width) * scale))
+        let height = max(1, Int(Double(sizing.height) * scale))
         let combinedWidth = reference == nil ? width : width * 2
         guard let context = CGContext(data: nil, width: combinedWidth, height: height, bitsPerComponent: 8,
             bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
@@ -200,13 +222,29 @@ public enum GH7AIFrameEncoding {
         context.setFillColor(CGColor(gray: 0, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: combinedWidth, height: height))
         context.interpolationQuality = .high
-        if let reference {
+        if let reference, sizingFrame != nil {
+            context.draw(reference, in: CGRect(x: 0, y: 0, width: width, height: height))
+        } else if let reference {
             let fit = min(Double(width) / Double(reference.width), Double(height) / Double(reference.height))
             let w = Double(reference.width) * fit, h = Double(reference.height) * fit
             context.draw(reference, in: CGRect(x: (Double(width) - w) / 2, y: (Double(height) - h) / 2, width: w, height: h))
         }
         context.draw(current, in: CGRect(x: reference == nil ? 0 : width, y: 0, width: width, height: height))
         return context.makeImage()
+    }
+
+    public static func diagnosisJPEG(frame: CGImage, comparison: GH7AIDiagnosisComparison) -> Data? {
+        switch comparison {
+        case .liveFrame:
+            return jpeg(current: frame, reference: nil)
+        case .savedReference(let reference):
+            return jpeg(current: frame, reference: reference)
+        case .generatedTarget(let target):
+            // The left panel retains the live frame's geometry. The target fills the same
+            // rectangle it occupies as a ghost overlay in the monitor.
+            return encodeJPEG(composite(current: target, reference: frame, maxWidth: 800, sizingFrame: frame),
+                              quality: 0.82)
+        }
     }
 
     public static func jpeg(current: CGImage, reference: CGImage?) -> Data? {

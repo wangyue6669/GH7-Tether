@@ -243,6 +243,7 @@ final class GH7ControlProtocolTests: XCTestCase {
     var frames = 0
     var frameToHold: Int?
     var heldFrame: CheckedContinuation<Void, Never>?
+    var previewFailure: (error: GH7CameraError, transportClosed: Bool)?
     var holdClose = false
     var heldClose: CheckedContinuation<Void, Never>?
     var closeCalls = 0
@@ -372,6 +373,10 @@ final class GH7ControlProtocolTests: XCTestCase {
         case 0x9706:
             frames += 1
             if frames == frameToHold { await withCheckedContinuation { heldFrame = $0 } }
+            if let previewFailure {
+                isFullyClosed = previewFailure.transportClosed
+                throw previewFailure.error
+            }
             time += frameReplyDelay
             if recordingFrameNotBefore != nil, !recordingBufferReady {
                 code = 0x2015
@@ -677,6 +682,33 @@ final class GH7ControlProtocolTests: XCTestCase {
         XCTAssertNotNil(write["elapsedMilliseconds"])
         XCTAssertTrue(lines.contains { $0["operation"] as? String == "会话已关闭" })
         XCTAssertFalse(log.contains("inData"))
+    }
+
+    func testUnplugIsSilentAndAnUnexpectedDisconnectShowsCableGuidance() async throws {
+        let cases: [(error: GH7CameraError, transportClosed: Bool, warning: String?)] = [
+            (.disconnected, true, nil),
+            (.transport("synthetic connection failure"), false, "相机已断开，请检查数据线后重新连接。")
+        ]
+        for scenario in cases {
+            let mock = SessionMock()
+            mock.frameToHold = 2
+            let (session, output) = setup(mock)
+            defer {
+                mock.releaseFrame()
+                try? FileManager.default.removeItem(at: output)
+            }
+            session.connect()
+            try await until("正常取景时第二帧在途") { mock.heldFrame != nil }
+            XCTAssertEqual(session.phase, .streaming)
+
+            mock.previewFailure = (scenario.error, scenario.transportClosed)
+            mock.releaseFrame()
+            try await until("断开已完成") { session.canExit }
+
+            XCTAssertEqual(session.phase, .disconnected)
+            XCTAssertEqual(session.lastError, scenario.warning)
+            XCTAssertEqual(mock.closeCalls, scenario.transportClosed ? 0 : 1)
+        }
     }
 
     func testQueuedDialWritesKeepOneLatestValueWithoutCrossingARefresh() async throws {
@@ -1281,7 +1313,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         let before = mock.frames
         session.enqueueWirelessAction(.workflow(.setLCDVisible(false)))
         try await until("拒码反馈和下一帧") {
-            session.workflowSnapshot?.feedback == "当前拍摄模式下无法调整背屏。" && mock.frames > before
+            session.workflowSnapshot?.feedback == GH7UserNotice.rejected(0x201d) && mock.frames > before
         }
         XCTAssertEqual(session.phase, .streaming)
         XCTAssertEqual(session.workflowSnapshot?.lcdVisible, true)
@@ -2560,7 +2592,7 @@ extension GH7ControlSessionTests {
             mock.cinemaFocusResponse = 0x201d
             session.enqueue(.focusSetRackMode(mode))
             session.enqueue(.focusRack(.b))
-            try await until("MF 拒绝提示") { session.lastError?.contains("拨至 MF 档") == true }
+            try await until("当前拍摄模式不支持的提示") { session.lastError == GH7UserNotice.rejected(0x201d) }
             XCTAssertEqual(session.phase, .streaming)
             XCTAssertFalse(session.cinemaFocus.isRacking)
             XCTAssertNil(session.cinemaFocus.currentPosition)

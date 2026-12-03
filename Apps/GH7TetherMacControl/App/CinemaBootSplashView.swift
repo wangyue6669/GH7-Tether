@@ -55,7 +55,6 @@ struct CinemaBootSplashView: View {
                     .frame(width: 168 * frame.rule * unit, height: unit)
                     .position(x: cx, y: cy + CinemaStandbyLayout.ruleOffset * unit)
                     .opacity(frame.motion == .reduced ? frame.wordmark : 1)
-
             }
             .compositingGroup()
             .opacity(holdsOnStage ? 1 : frame.curtain)
@@ -105,7 +104,6 @@ private enum BootPalette {
     static let silver = Color(red: 228 / 255, green: 231 / 255, blue: 236 / 255)
     static let steel = Color(red: 184 / 255, green: 190 / 255, blue: 200 / 255)
     static let ice = Color(red: 220 / 255, green: 235 / 255, blue: 255 / 255)
-    static let caption = Color(red: 148 / 255, green: 154 / 255, blue: 165 / 255)
 }
 
 private struct BootWordmark: Shape {

@@ -6,12 +6,14 @@ import SwiftUI
 
     @Published private(set) var ghostFrame: CGImage?
     @Published private(set) var ghostOpacity = defaultGhostOpacity
-    @Published private(set) var previewPending = false
+    enum Phase: Equatable { case idle, generatingPreview, diagnosing, comparingPreview }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private var awaitingAlignedPins = false
     @Published private(set) var enabled: Bool
     @Published var preset: GH7AIShootingPreset = .productBRoll
     @Published var selected: Int? = 1
     @Published private(set) var result: GH7AIDiagnosisResult?
-    @Published private(set) var pending = false
     @Published private(set) var reference: CGImage?
     @Published private(set) var needsSettings = false
     @Published private(set) var notice: String?
@@ -23,14 +25,13 @@ import SwiftUI
     private var requestID = UUID()
     private var writeTask: Task<Void, Never>?
     private var writeID = UUID()
-    private var previewRequest: Task<Void, Never>?
-    private var previewID = UUID()
 
-    typealias Diagnose = (CGImage, CGImage?, GH7AISceneContext, GH7AIShootingPreset) async throws -> GH7AIDiagnosisResult
+    typealias Diagnose = (CGImage, GH7AIDiagnosisComparison, GH7AISceneContext, GH7AIShootingPreset) async throws -> GH7AIDiagnosisResult
     typealias RenderPreview = (CGImage, GH7AIShootingPreset) async throws -> CGImage
     private let diagnoseFrame: Diagnose
     private let renderPreview: RenderPreview
     private let canRenderPreview: () -> Bool
+    let scanPosition: CGFloat?
 
     init(showcase: AIShowcase? = nil, diagnoseFrame: Diagnose? = nil, renderPreview: RenderPreview? = nil,
          canRenderPreview: (() -> Bool)? = nil) {
@@ -41,12 +42,16 @@ import SwiftUI
         ghostFrame = showcase?.ghostFrame
         self.diagnoseFrame = diagnoseFrame ?? Self.requestDiagnosis
         enabled = showcase != nil
+        scanPosition = showcase?.scanPosition
+        phase = showcase?.phase ?? .idle
         setGhostOpacity(showcase?.ghostOpacity ?? Self.defaultGhostOpacity)
         result = showcase?.result
         if let receipt = showcase?.receipt { receipts[1] = receipt }
     }
 
-    var showsDiagnosis: Bool { enabled }
+    var pending: Bool { phase != .idle }
+    var previewPending: Bool { phase == .generatingPreview }
+    var showsDiagnosis: Bool { enabled && !awaitingAlignedPins }
     var selection: GH7AIDiagnosisItem? { result?.items.first { $0.index == selected } }
 
     func toggle(frame: CGImage?, context: () -> GH7AISceneContext) {
@@ -58,11 +63,15 @@ import SwiftUI
         if !hasRequestedDiagnosis, result == nil, ghostFrame == nil, let frame { diagnose(frame, context: context()) }
     }
 
-    func close() { enabled = false }
+    func close() {
+        cancelRequest()
+        enabled = false
+    }
 
     func resetSession() {
-        close()
+        enabled = false
         cancelAll()
+        awaitingAlignedPins = false
         ghostFrame = nil
         setGhostOpacity(Self.defaultGhostOpacity)
         hasRequestedDiagnosis = false
@@ -76,7 +85,6 @@ import SwiftUI
 
     func cancelAll() {
         cancelRequest()
-        cancelPreview()
         cancelWrite()
     }
 
@@ -85,89 +93,76 @@ import SwiftUI
     }
 
     func diagnose(_ frame: CGImage, context: GH7AISceneContext) {
-        guard showsDiagnosis, !writing else { return }
+        guard enabled, !writing else { return }
+        cancelRequest()
         hasRequestedDiagnosis = true
-        let preset = preset
-        let reference = reference
-        let diagnoseFrame = diagnoseFrame
-        startRequest({
-            try await diagnoseFrame(frame, reference, context, preset)
-        }, receive: { assistant, response in
-            assistant.result = response
-            assistant.receipts = [:]
-            assistant.selected = response.items.first?.index
-        })
-        refreshPreview(frame, preset: preset)
-    }
+        needsSettings = false
+        notice = nil
 
-    private func refreshPreview(_ frame: CGImage, preset: GH7AIShootingPreset) {
-        cancelPreview()
-        guard canRenderPreview() else { return }
-        let id = previewID
+        let id = requestID
+        let preset = preset
+        let comparison = reference.map(GH7AIDiagnosisComparison.savedReference) ?? .liveFrame
+        let generatesPreview = canRenderPreview()
+        let diagnoseFrame = diagnoseFrame
         let renderPreview = renderPreview
-        previewPending = true
-        previewRequest = Task(priority: .utility) { [weak self] in
+        phase = generatesPreview ? .generatingPreview : .diagnosing
+
+        request = Task { [weak self] in
             defer {
-                if let self, self.previewID == id {
-                    self.previewPending = false
-                    self.previewRequest = nil
+                if let self, self.requestID == id {
+                    self.phase = .idle
+                    self.request = nil
                 }
             }
             do {
                 try Task.checkCancellation()
-                let image = try await renderPreview(frame, preset)
-                guard let self, self.previewID == id, !Task.isCancelled else { return }
-                self.ghostFrame = image
-                self.setGhostOpacity(Self.defaultGhostOpacity)
+                var targetComparison = comparison
+                if generatesPreview {
+                    do {
+                        let image = try await renderPreview(frame, preset)
+                        guard let self, self.requestID == id, !Task.isCancelled else { return }
+                        self.awaitingAlignedPins = true
+                        self.ghostFrame = image
+                        self.setGhostOpacity(Self.defaultGhostOpacity)
+                        self.phase = .comparingPreview
+                        targetComparison = .generatedTarget(image)
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        guard let self, self.requestID == id, !Task.isCancelled else { return }
+                        let detail = (error as? GH7AIError)?.localizedDescription ?? "请稍后再试。"
+                        self.notice = "叠图生成失败：\(detail) 本次布光点以实拍画面为准。"
+                        self.phase = .diagnosing
+                        targetComparison = .liveFrame
+                    }
+                }
+                try Task.checkCancellation()
+                let response = try await diagnoseFrame(frame, targetComparison, context, preset)
+                guard let self, self.requestID == id, !Task.isCancelled else { return }
+                self.result = response
+                self.receipts = [:]
+                self.selected = response.items.first?.index
+                self.awaitingAlignedPins = false
             } catch is CancellationError {
                 return
             } catch {
-                guard let self, self.previewID == id, !Task.isCancelled,
-                      self.notice == nil, !self.needsSettings else { return }
-                let detail = (error as? GH7AIError)?.localizedDescription ?? "请稍后再试。"
-                self.notice = "叠图生成失败：\(detail)"
+                guard let self, self.requestID == id, !Task.isCancelled else { return }
+                let requestError = error as? GH7AIError
+                self.needsSettings = requestError == .missingKey
+                self.notice = self.needsSettings ? nil :
+                    (requestError?.localizedDescription ?? "暂时无法获取布光建议，请重试。")
             }
         }
     }
 
     func cancelPreview() {
-        previewID = UUID()
-        previewRequest?.cancel()
-        previewRequest = nil
-        previewPending = false
+        if previewPending { cancelRequest() }
     }
 
     var ghostPercentage: String { "\(Int((ghostOpacity * 100).rounded()))%" }
 
     func setGhostOpacity(_ value: Double) {
         ghostOpacity = value.isNaN ? Self.defaultGhostOpacity : min(1, max(0, value))
-    }
-
-    private func startRequest<Result>(_ operation: @escaping () async throws -> Result,
-        receive: @escaping (AIAssistantController, Result) -> Void) {
-        cancelRequest()
-        let id = requestID
-        needsSettings = false
-        notice = nil
-        pending = true
-        request = Task { [weak self] in
-            do {
-                try Task.checkCancellation()
-                let result = try await operation()
-                guard let self, self.requestID == id, !Task.isCancelled else { return }
-                receive(self, result)
-            } catch {
-                guard let self, self.requestID == id, !Task.isCancelled else { return }
-                let requestError = error as? GH7AIError
-                self.needsSettings = requestError == .missingKey
-                self.notice = self.needsSettings ? nil :
-                    (requestError?.localizedDescription ?? "暂时无法获取诊断结果，请重试。")
-            }
-            if let self, self.requestID == id {
-                self.pending = false
-                self.request = nil
-            }
-        }
     }
 
     private static func requestPreview(_ frame: CGImage, _ preset: GH7AIShootingPreset) async throws -> CGImage {
@@ -179,7 +174,7 @@ import SwiftUI
         return try await GH7AIImagePreviewService().render(configuration: configuration, key: key, frame: frame, preset: preset)
     }
 
-    private static func requestDiagnosis(_ frame: CGImage, _ reference: CGImage?, _ context: GH7AISceneContext,
+    private static func requestDiagnosis(_ frame: CGImage, _ comparison: GH7AIDiagnosisComparison, _ context: GH7AISceneContext,
                                          _ preset: GH7AIShootingPreset) async throws -> GH7AIDiagnosisResult {
         let configuration = AIConfigurationStorage.load()
         let key = try await Task.detached(priority: .userInitiated) {
@@ -189,13 +184,20 @@ import SwiftUI
         if configuration.backend != .localLoopback && (key ?? "").isEmpty {
             throw GH7AIError.missingKey
         }
-        let (prompt, jpeg) = try await Task.detached(priority: .userInitiated) {
-            guard let jpeg = GH7AIFrameEncoding.jpeg(current: frame, reference: reference) else {
+        let encoding = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            guard let jpeg = GH7AIFrameEncoding.diagnosisJPEG(frame: frame, comparison: comparison) else {
                 throw GH7AIError.frameEncoding
             }
-            let prompt = context.prompt(preset: preset, luma: GH7AILumaSummary.measure(frame), compareReference: reference != nil)
+            let prompt = context.prompt(preset: preset, luma: GH7AILumaSummary.measure(frame), comparison: comparison)
             return (prompt, jpeg)
-        }.value
+        }
+        let (prompt, jpeg) = try await withTaskCancellationHandler {
+            try await encoding.value
+        } onCancel: {
+            encoding.cancel()
+        }
+        try Task.checkCancellation()
         return try await GH7AIAssistantService().diagnose(configuration: configuration, key: key,
             prompt: prompt, jpeg: jpeg, allowedValues: context.allowedValues)
     }
@@ -245,7 +247,7 @@ import SwiftUI
         requestID = UUID()
         request?.cancel()
         request = nil
-        pending = false
+        phase = .idle
     }
 }
 
@@ -254,6 +256,8 @@ struct AIShowcase {
     var receipt: GH7AIAdjustmentReceipt?
     var ghostFrame: CGImage?
     var ghostOpacity = AIAssistantController.defaultGhostOpacity
+    var phase: AIAssistantController.Phase = .idle
+    var scanPosition: CGFloat?
 }
 
 enum AIConfigurationStorage {
@@ -291,6 +295,7 @@ enum AIConfigurationStorage {
         loadKey: @escaping @Sendable (GH7AIConfiguration) throws -> String? = { try GH7AIKeychainStore().key(for: $0) },
         saveKey: (String, GH7AIConfiguration) throws -> Void = { try GH7AIKeychainStore().save($0, for: $1) }
     ) async throws {
+        try Task.checkCancellation()
         let key = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let credential: String?
         if configuration.backend == .localLoopback {

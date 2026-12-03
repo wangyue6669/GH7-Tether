@@ -1007,7 +1007,7 @@ struct OpticalShowcase {
         guard let index = items.firstIndex(where: { $0.handle == selectedCard }) else { return }
         let next = index + step
         if items.indices.contains(next) { selectPhoto(items[next].handle) }
-        else if step > 0 { session.loadMoreCardObjects() }
+        else if step > 0 && cardFilter == .all { session.loadMoreCardObjects() }
     }
 
     private func selectCardFilter(_ filter: GH7CardMediaFilter) {

@@ -7,6 +7,10 @@ import SwiftUI
 
 @MainActor enum ControlShowcase {
     static func run(output: URL) async throws {
+        if output.lastPathComponent == "stage39-ai" {
+            try await runStage39(output: output)
+            return
+        }
         if output.lastPathComponent == "stage38-ui" {
             try await runStage38(output: output)
             return
@@ -1105,6 +1109,47 @@ import SwiftUI
             throw CocoaError(.fileNoSuchFile)
         }
         return url
+    }
+
+    private static func runStage39(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let display = try loadSample()
+        guard let frame = display.frame else { throw CocoaError(.fileReadCorruptFile) }
+        let source = CIImage(cgImage: frame)
+        let light = CIFilter(name: "CIRadialGradient", parameters: [
+            kCIInputCenterKey: CIVector(x: source.extent.width * 0.30, y: source.extent.height * 0.78),
+            "inputRadius0": 12, "inputRadius1": source.extent.width * 0.58,
+            "inputColor0": CIColor(red: 1, green: 0.88, blue: 0.72, alpha: 0.28),
+            "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0)
+        ])?.outputImage
+        guard let light, let ghost = CIContext().createCGImage(light.composited(over: source), from: source.extent)
+            else { throw CocoaError(.fileWriteUnknown) }
+        let result = GH7AIDiagnosisResult(items: [
+            .init(index: 1, severity: .medium, title: "左前高位柔光",
+                  advice: "对照预演，在镜头左前高位加一盏柔光，让产品左上边缘像目标图那样先亮起来。",
+                  region: .init(x: 0.25, y: 0.40, width: 0.34, height: 0.26)),
+            .init(index: 2, severity: .low, title: "收住右侧侧光",
+                  advice: "对照右侧较暗的预演区域，用黑旗挡住主光溢到后景的部分。",
+                  region: .init(x: 0.67, y: 0.31, width: 0.20, height: 0.24)),
+            .init(index: 3, severity: .low, title: "前景保留暗部",
+                  advice: "把补光移离前景，让它保持比左侧主体暗。",
+                  region: .init(x: 0.58, y: 0.69, width: 0.27, height: 0.16))
+        ])
+        let title = MacControlApp.windowTitle
+        let generating = try await render(ControlView(session: session, offline: true, showcase: display,
+            aiShowcase: .init(result: .init(items: []), phase: .generatingPreview, scanPosition: 0.43)),
+            windowTitle: title)
+        let aligned = try await render(ControlView(session: session, offline: true, showcase: display,
+            aiShowcase: .init(result: result, ghostFrame: ghost)), windowTitle: title)
+        let ai = GH7AIAudit.snapshot
+        guard ai.requests == 0, ai.keychainAccesses == 0 else { throw GH7AIError.unavailable }
+        try writeWirelessShowcase([
+            ("01-stage39-phase1-generating.png", generating),
+            ("02-stage39-phase2-aligned-pins.png", aligned)
+        ], output: output, session: session, stage: "39-ai",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "OFFLINE_RELIT_FRAME_AND_COMPARISON_PINS", "ghostOpacity": 0.55,
+                       "aiNetworkRequests": ai.requests, "aiKeychainAccesses": ai.keychainAccesses])
     }
 
     private static func runStage38(output: URL) async throws {
