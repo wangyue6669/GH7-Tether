@@ -10,7 +10,6 @@ struct CinemaActionRail: View {
     let menuTransitioningTo: Bool?
     let menuRequestPending: Bool
     let peaking: Bool
-    let peakingColor: PeakingColor
     let shortcut: (CinemaShortcut) -> Void
     let openGuides: () -> Void
     let openPeaking: () -> Void
@@ -32,66 +31,43 @@ struct CinemaActionRail: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
-                pressKey("构图参考线（G）", hint: "短按切换参考线，长按或右键展开或收起构图参考线与水平仪",
+            VStack(spacing: 6) {
+                pressKey("构图参考线（G）", symbol: "grid", hint: "短按切换参考线，长按或右键打开构图参考线与水平仪",
                          panelName: "构图参考线与水平仪", selected: state.guide != .off,
-                         panelOpen: state.panel == .workflow(.guides), ringColor: CinemaColor.cinemaBlue,
-                         toggle: { shortcut(.guides) }, open: openGuides) {
-                    Image(systemName: "grid").font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(state.guide != .off || state.panel == .workflow(.guides)
-                            ? CinemaColor.cinemaBlue : CinemaColor.ink)
-                }
-                .background { anchor(.guides) }
-                pressKey("单次对焦（A）", hint: "短按单次对焦，长按或右键展开或收起对焦栏",
-                         panelName: "对焦栏", selected: false, panelOpen: state.panel == .focus,
-                         ringColor: CinemaColor.cinemaBlue, toggle: { shortcut(.afOneshot) }, open: openFocus) {
-                    Text("AF").font(.system(size: 12, weight: .bold)).tracking(1)
-                        .foregroundStyle(state.panel == .focus ? CinemaColor.cinemaBlue : CinemaColor.ink)
-                }
-                .disabled(control.menu || menuRequestPending || !canControlCamera)
-                key(control.opticalMagnifyActive ? "退出传感器放大（Z）" : "传感器 4×（Z）",
-                    selected: control.opticalMagnifyActive, action: { shortcut(.loupe) }) {
-                    CinemaOpticalMagnifyMark(active: control.opticalMagnifyActive)
-                }
-                .disabled(!canMagnify)
-            }
-            Spacer(minLength: 18)
-            recordButton
-            Spacer(minLength: 18)
-            VStack(spacing: 10) {
-                key("拍照", action: { dispatch(.capturePhoto) }) {
-                    Circle().strokeBorder(.white.opacity(0.86), lineWidth: 1.6)
-                        .frame(width: 27, height: 27)
-                        .overlay { Circle().fill(.white.opacity(0.86)).frame(width: 13, height: 13) }
-                }
-                .disabled(!canControlCamera)
-                pressKey("峰值对焦（P）", hint: "短按开关峰值，长按或右键展开或收起峰值对焦设置",
+                         panelOpen: state.panel == .workflow(.guides), toggle: { shortcut(.guides) }, open: openGuides)
+                    .background { anchor(.guides) }
+                key("电影跟焦（F）", symbol: "scope", selected: state.panel == .focus, action: openFocus)
+                    .disabled(control.menu || menuRequestPending)
+                key(control.opticalMagnifyActive ? "退出光学放大（Z）" : "4× 光学放大（Z）",
+                    symbol: "plus.magnifyingglass", selected: control.opticalMagnifyActive, action: { shortcut(.loupe) })
+                    .disabled(!canMagnify)
+                pressKey("峰值对焦（P）", symbol: "mountain.2", hint: "短按开关峰值，长按或右键打开峰值对焦设置",
                          panelName: "峰值对焦设置", selected: peaking, panelOpen: state.panel == .peaking,
-                         ringColor: peakingColor.color, toggle: { shortcut(.peaking) }, open: openPeaking) {
-                    CinemaPeakingMark(active: peaking, color: peakingColor.color)
-                }
-                .background { anchor(.peaking) }
+                         toggle: { shortcut(.peaking) }, open: openPeaking)
+                    .background { anchor(.peaking) }
+            }
+            Spacer(minLength: 16)
+            VStack(spacing: 8) {
+                recordButton
+                stillButton
+            }
+            Spacer(minLength: 16)
+            VStack(spacing: 6) {
+                key("AI 副导（⌘⇧A）", symbol: "sparkles", selected: aiEnabled, action: toggleAI)
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                    .disabled(!canToggleAI)
                 if control.cameraMenuSupported {
-                    key(control.menu ? "关闭菜单（M）" : "打开菜单（M）",
-                        selected: menuTransitioningTo ?? control.menu, action: { shortcut(.menu) }) {
-                        Image(systemName: "list.bullet.rectangle").font(.system(size: 20, weight: .medium))
-                    }
-                    .background {
-                        GeometryReader { proxy in
-                            let frame = proxy.frame(in: .named("cinemaMonitorRow"))
-                            Color.clear.preference(key: MenuOutletPreference.self, value: CGPoint(x: frame.midX, y: frame.midY))
+                    key(control.menu ? "关闭机身菜单（M）" : "打开机身菜单（M）", symbol: "list.bullet.rectangle",
+                        selected: menuTransitioningTo ?? control.menu, action: { shortcut(.menu) })
+                        .background {
+                            GeometryReader { proxy in
+                                let frame = proxy.frame(in: .named("cinemaMonitorRow"))
+                                Color.clear.preference(key: MenuOutletPreference.self,
+                                    value: CGPoint(x: frame.midX, y: frame.midY))
+                            }
                         }
-                    }
-                    .disabled(!canToggleMenu)
-                    .help("机身菜单")
+                        .disabled(!canToggleMenu)
                 }
-                key("AI 副导（⌘⇧A）", selected: aiEnabled, height: 28, action: toggleAI) {
-                    Label("AI", systemImage: "sparkle")
-                        .font(.system(size: 11, weight: .semibold))
-                        .labelStyle(.titleAndIcon)
-                }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(!canToggleAI)
             }
         }
         .padding(.vertical, 14)
@@ -110,12 +86,12 @@ struct CinemaActionRail: View {
 
     private var recordButton: some View {
         let active = control.recordingStart != nil
-        let size: CGFloat = active ? 23 : 36
+        let size: CGFloat = active ? 18 : 28
         let title = active ? "停止录像" : "开始录像"
         return Button { dispatch(.record(!active)) } label: {
             ZStack {
-                Circle().fill(.black.opacity(0.40))
-                Circle().strokeBorder(.white.opacity(0.96), lineWidth: 2)
+                Circle().fill(CinemaColor.red.opacity(0.09))
+                Circle().strokeBorder(CinemaColor.red, lineWidth: 2)
                     .shadow(color: CinemaColor.red.opacity(absorbed ? 0.8 : 0), radius: 7)
                     .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.record, value: absorbed)
                 if stageHero != nil {
@@ -123,11 +99,11 @@ struct CinemaActionRail: View {
                         .stageHeroAnchor(CinemaConnectionHero.record.rawValue, in: stageHero)
                 } else {
                     RoundedRectangle(cornerRadius: active ? 5 : 18)
-                        .fill(active ? CinemaColor.red : CinemaColor.recordIdle)
+                        .fill(CinemaColor.red)
                         .frame(width: size, height: size)
                 }
             }
-            .frame(width: 56, height: 56)
+            .frame(width: 44, height: 44)
             .contentShape(Circle())
         }
         .buttonStyle(CinemaButtonStyle())
@@ -140,19 +116,36 @@ struct CinemaActionRail: View {
         .help(title)
     }
 
-    private func pressKey<Content: View>(_ title: String, hint: String, panelName: String,
-                                         selected: Bool, panelOpen: Bool, ringColor: Color, toggle: @escaping () -> Void,
-                                         open: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) -> some View {
+    private var stillButton: some View {
+        Button { dispatch(.capturePhoto) } label: {
+            Circle().strokeBorder(.white.opacity(0.80), lineWidth: 1.4)
+                .overlay { Circle().fill(.white.opacity(0.85)).frame(width: 23, height: 23) }
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
+        }
+        .buttonStyle(CinemaButtonStyle())
+        .disabled(!canControlCamera)
+        .opacity(visible ? 1 : 0)
+        .allowsHitTesting(visible)
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: visible)
+        .accessibilityLabel("拍照")
+        .help("拍照")
+    }
+
+    private func pressKey(_ title: String, symbol: String, hint: String, panelName: String,
+                          selected: Bool, panelOpen: Bool, toggle: @escaping () -> Void,
+                          open: @escaping () -> Void) -> some View {
         let panelTitle = (panelOpen ? "关闭" : "打开") + panelName
-        return CinemaRailPressButton(title: title, hint: hint, panelTitle: panelTitle, selected: selected,
-                              panelOpen: panelOpen, ringColor: ringColor, toggle: toggle, openPanel: open) {
-            content().frame(width: 46, height: 40)
+        let active = selected || panelOpen
+        return CinemaRailPressButton(title: title, hint: hint, panelTitle: panelTitle, selected: active,
+                                     ringColor: CinemaColor.cinemaBlue, toggle: toggle, openPanel: open) {
+            CinemaGlassToolSlot(symbol: symbol, active: active)
         }
         .contextMenu { Button(panelTitle, action: open) }
         .opacity(visible ? 1 : 0)
         .offset(x: visible || reduceMotion ? 0 : 12)
         .allowsHitTesting(visible)
-        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.stage, value: visible)
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: visible)
     }
 
     private func anchor(_ anchor: CinemaRailPanelAnchor) -> some View {
@@ -162,22 +155,46 @@ struct CinemaActionRail: View {
         }
     }
 
-    private func key(_ title: String, selected: Bool = false, height: CGFloat = 40, action: @escaping () -> Void,
-                     @ViewBuilder content: () -> some View) -> some View {
+    private func key(_ title: String, symbol: String, selected: Bool = false,
+                     action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            content().frame(width: 46, height: height)
-                .foregroundStyle(selected ? CinemaColor.cinemaBlue : CinemaColor.ink)
-                .background(selected ? CinemaColor.cinemaBlueSurface : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(Rectangle())
+            CinemaGlassToolSlot(symbol: symbol, active: selected)
         }
-        .buttonStyle(CinemaButtonStyle(disabledOpacity: 0.6))
+        .buttonStyle(CinemaButtonStyle(disabledOpacity: 0.4))
         .opacity(visible ? 1 : 0)
         .offset(x: visible || reduceMotion ? 0 : 12)
         .allowsHitTesting(visible)
-        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.stage, value: visible)
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: visible)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(title)
+    }
+}
+
+private struct CinemaGlassToolSlot: View {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+    let symbol: String
+    let active: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(.white.opacity(active ? 1 : 0.68))
+            .frame(width: 40, height: 40)
+            .background {
+                if active || (hovered && enabled) {
+                    shape.fill(.clear)
+                        .cinemaGlass(shape, tint: active ? CinemaColor.cinemaBlue.opacity(0.48) : .clear, shadow: false)
+                        .transition(.opacity)
+                }
+            }
+            .contentShape(shape)
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: active)
+            .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: hovered)
     }
 }
 
@@ -189,22 +206,8 @@ struct CinemaRailAnchorPreference: PreferenceKey {
     }
 }
 
-private struct CinemaOpticalMagnifyMark: View {
-    let active: Bool
-
-    var body: some View {
-        let tint = active ? CinemaColor.cinemaBlue : .white.opacity(0.8)
-        VStack(spacing: 4) {
-            Text("4×").font(.system(size: 10, weight: .bold)).tracking(0.5)
-                .padding(.horizontal, 5).padding(.vertical, 3)
-                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(tint) }
-            Circle().fill(active ? tint : .white.opacity(0.35)).frame(width: 5, height: 5)
-        }
-        .foregroundStyle(tint)
-    }
-}
-
 @MainActor struct CinemaNavigationRail: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let navigation: CinemaNavigationState
     let select: (CinemaWorkspace) -> Void
     let showsProxyBadge: Bool
@@ -235,8 +238,15 @@ private struct CinemaOpticalMagnifyMark: View {
                 Text(workspace.rawValue).font(.system(size: 10, weight: .semibold))
             }
             .frame(width: 52, height: 58)
-            .foregroundStyle(selected ? CinemaColor.cinemaBlue : CinemaColor.muted)
-            .background(selected ? CinemaColor.cinemaBlueSurface : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(selected ? .white : CinemaColor.muted)
+            .background {
+                if selected {
+                    let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    shape.fill(.clear)
+                        .cinemaGlass(shape, tint: CinemaColor.cinemaBlue.opacity(0.36), shadow: false)
+                        .transition(.opacity)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if proxyUnread {
                     Circle().fill(CinemaColor.cinemaBlue).frame(width: 5, height: 5)
@@ -248,6 +258,7 @@ private struct CinemaOpticalMagnifyMark: View {
         .buttonStyle(CinemaButtonStyle())
         .accessibilityLabel(workspace.rawValue)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: selected)
         .accessibilityValue(proxyUnread ? "有新场记" : "")
         .help(workspace == .media ? "媒体（V）" : workspace.rawValue)
     }

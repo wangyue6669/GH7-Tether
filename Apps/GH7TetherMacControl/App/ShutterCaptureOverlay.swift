@@ -295,7 +295,7 @@ struct CinemaScreeningPreview {
                 Spacer()
                 if let error = mediaError ?? playback.error ?? error {
                     Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(CinemaColor.amber)
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(CinemaColor.red)
                         .padding(9).background(.black.opacity(0.84), in: Capsule())
                 }
                 if showTransport { transportBar }
@@ -447,7 +447,7 @@ struct CinemaScreeningPreview {
                 }
                 LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.86)], startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(badge).foregroundStyle(CinemaColor.amber)
+                    Text(badge).foregroundStyle(CinemaColor.cinemaBlue)
                     Spacer()
                     Text(title).lineLimit(1).truncationMode(.middle)
                     if !info.isEmpty { Text(info).font(.system(size: 9)).foregroundStyle(CinemaColor.muted) }
@@ -535,7 +535,7 @@ private struct ScreeningScrubber: View {
                         .frame(width: width * (fraction(range.upperBound) - start), height: 3.5)
                         .offset(x: 6 + width * start)
                 }
-                Capsule().fill(CinemaColor.amber).frame(width: width * played, height: 3.5).offset(x: 6)
+                Capsule().fill(CinemaColor.cinemaBlue).frame(width: width * played, height: 3.5).offset(x: 6)
                 Circle().fill(.white).frame(width: 11, height: 11).offset(x: 0.5 + width * played)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -687,7 +687,7 @@ struct CinemaMediaLibrary: View {
                         }
                         if loading { ProgressView().controlSize(.small).padding() }
                         if hasMore && !loading { Button("加载更多", action: loadMore).padding() }
-                        if let error { Text(error).font(.system(size: 12)).foregroundStyle(CinemaColor.batteryAmber) }
+                        if let error { Text(error).font(.system(size: 12)).foregroundStyle(CinemaColor.red) }
                     }
                 }.scrollIndicators(.visible)
             }
@@ -717,7 +717,7 @@ struct CinemaMediaLibrary: View {
                 Spacer()
                 Button { toggleStar(take.id) } label: {
                     Image(systemName: take.starred ? "star.fill" : "star")
-                        .foregroundStyle(take.starred ? CinemaColor.amber : CinemaColor.muted)
+                        .foregroundStyle(take.starred ? CinemaColor.cinemaBlue : CinemaColor.muted)
                 }.buttonStyle(CinemaButtonStyle()).accessibilityLabel(take.starred ? "取消精选" : "标记精选")
             }.padding(9)
         }

@@ -79,7 +79,7 @@ struct AISettingsView: View {
                 if let notice {
                     Text(notice)
                         .font(.callout)
-                        .foregroundStyle(failed ? .orange : .secondary)
+                        .foregroundStyle(failed ? CinemaColor.red : .secondary)
                         .id(notice)
                         .transition(statusTransition)
                 }

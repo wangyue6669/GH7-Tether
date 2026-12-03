@@ -29,6 +29,7 @@ public enum GH7ControlAction: Sendable {
     case focusSetRackDrawerExpanded(Bool)
     case focusCancelRack
     case focusSetBookmark(GH7FocusBookmarkSlot)
+    case focusClearBookmark(GH7FocusBookmarkSlot)
     case focusAddBookmarkSlot
     case focusRemoveLastBookmarkSlot
     case stopFocus
@@ -318,6 +319,10 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         case .focusAddBookmarkSlot:
             guard !wireless else { return true }
             cinemaFocusScheduler.addBookmarkSlot()
+        case .focusClearBookmark(let slot):
+            guard !wireless else { return true }
+            if cinemaFocus.rackTargetSlot == slot { cancelCinemaFocus() }
+            cinemaFocusScheduler.clearBookmark(slot)
         case .focusRemoveLastBookmarkSlot:
             guard !wireless, cinemaFocus.canRemoveLastBookmarkSlot,
                   let removed = cinemaFocus.visibleBookmarkSlots.last else { return true }
@@ -1886,7 +1891,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 try await sleep(min(0.025, remaining))
             }
             try await stopFocusDrive()
-        case .focusScrubPosition, .focusRack, .focusCancelRack, .focusSetBookmark,
+        case .focusScrubPosition, .focusRack, .focusCancelRack, .focusSetBookmark, .focusClearBookmark,
              .focusSetRackMode, .focusSetRackDrawerExpanded, .focusAddBookmarkSlot, .focusRemoveLastBookmarkSlot:
             return // Synchronous focus intent is already handled by the enqueue boundary.
         case .capturePhoto:

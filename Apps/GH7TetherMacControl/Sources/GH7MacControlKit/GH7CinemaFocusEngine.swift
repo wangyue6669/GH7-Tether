@@ -241,14 +241,19 @@ public struct GH7CinemaFocusScheduler: Sendable {
         state.bookmarks[slot] = currentPosition
     }
 
+    public mutating func clearBookmark(_ slot: GH7FocusBookmarkSlot) {
+        guard state.visibleBookmarkSlots.contains(slot), state.bookmarks[slot] != nil else { return }
+        if state.rackTargetSlot == slot { cancelActiveMotion() }
+        state.bookmarks.removeValue(forKey: slot)
+    }
+
     public mutating func addBookmarkSlot() {
         if state.canAddBookmarkSlot { state.visibleBookmarkCount += 1 }
     }
 
     public mutating func removeLastBookmarkSlot() {
         guard state.canRemoveLastBookmarkSlot, let slot = state.visibleBookmarkSlots.last else { return }
-        if state.rackTargetSlot == slot { cancelActiveMotion() }
-        state.bookmarks.removeValue(forKey: slot)
+        clearBookmark(slot)
         state.visibleBookmarkCount -= 1
     }
 

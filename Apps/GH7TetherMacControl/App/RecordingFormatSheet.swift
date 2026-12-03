@@ -233,7 +233,7 @@ struct RecordingFormatSheet: View {
             notice
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(CinemaColor.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                .background(CinemaColor.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
         }
     }
 
@@ -241,7 +241,7 @@ struct RecordingFormatSheet: View {
         if let text = control.recordingFormatNotice {
             Label(text, systemImage: "info.circle")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(CinemaColor.batteryAmber)
+                .foregroundStyle(CinemaColor.red)
                 .fixedSize(horizontal: false, vertical: true)
                 .transition(statusTransition)
         }
@@ -392,7 +392,7 @@ struct RecordingFormatSheet: View {
                     if entry.slowAndQuick { tag("S&Q", color: CinemaColor.muted) }
                     Text(entry.storageLabel)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(entry.sd ? CinemaColor.muted : CinemaColor.batteryAmber)
+                        .foregroundStyle(entry.sd ? CinemaColor.muted : CinemaColor.red)
                         .lineLimit(1)
                 }
             }

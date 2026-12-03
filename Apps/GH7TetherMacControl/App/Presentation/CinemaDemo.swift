@@ -171,6 +171,7 @@ struct CinemaDemo {
             focus.cancelActiveMotion()
             focus.confirm(position)
         case .focusSetBookmark(let slot): focus.setBookmark(slot)
+        case .focusClearBookmark(let slot): focus.clearBookmark(slot)
         case .focusAddBookmarkSlot: focus.addBookmarkSlot()
         case .focusRemoveLastBookmarkSlot: focus.removeLastBookmarkSlot()
         case .focusSetRackDrawerExpanded(let expanded): focus.setRackDrawerExpanded(expanded)

@@ -210,7 +210,7 @@ struct OpticalShowcase {
         self.standbyUSBShowcase = standbyUSBShowcase
         self.standbyUSBModelShowcase = standbyUSBModelShowcase
         hasAIShowcase = aiShowcase != nil || demo != nil
-        if let fixture = demo?.ai, let ghost = fixture.ghostFrame {
+        if demo != nil, let fixture = aiShowcase ?? demo?.ai, let ghost = fixture.ghostFrame {
             _aiAssistant = StateObject(wrappedValue: AIAssistantController(showcase: fixture,
                 diagnoseFrame: { _, _, _, _ in
                     try await Task.sleep(for: .milliseconds(220))
@@ -823,7 +823,7 @@ struct OpticalShowcase {
                             CinemaActionRail(control: control, state: state, cameraWorkspace: navigation.workspace == .camera,
                                 menuTransitioningTo: menuQueuedTarget ?? menuTransitioningTo,
                                 menuRequestPending: menuTransition.request != nil,
-                                peaking: peakingEnabled || opticalShowcase?.peakedFrame != nil, peakingColor: peakColor,
+                                peaking: peakingEnabled || opticalShowcase?.peakedFrame != nil,
                                 shortcut: { _ = handle($0, control: control) },
                                 openGuides: { openRailPanel(.workflow(.guides)) }, openPeaking: { openRailPanel(.peaking) },
                                 openFocus: { openRailPanel(.focus) },
@@ -2078,7 +2078,7 @@ struct OpticalShowcase {
     private func errorPill(_ text: String) -> some View {
         HStack(spacing: 9) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(CinemaColor.amber)
+                .foregroundStyle(CinemaColor.cinemaBlue)
                 .accessibilityHidden(true)
             Text(text).font(.system(size: 12)).lineLimit(3)
             CinemaIconButton(icon: "xmark", title: "关闭错误提示") { errorDismissed = true }
@@ -2087,7 +2087,7 @@ struct OpticalShowcase {
         .padding(.leading, 12)
         .padding(.trailing, 4)
         .background(Color(red: 0.20, green: 0.11, blue: 0.06).opacity(0.95), in: Capsule())
-        .overlay { Capsule().strokeBorder(CinemaColor.amber.opacity(0.23)).allowsHitTesting(false) }
+        .overlay { Capsule().strokeBorder(CinemaColor.cinemaBlue.opacity(0.23)).allowsHitTesting(false) }
         .padding(.horizontal, 18)
         .frame(maxWidth: 640)
     }
@@ -2279,7 +2279,10 @@ struct OpticalShowcase {
     }
 
     private func toggle(_ panel: CinemaPanel) {
-        withAnimation(panelMotion) { state.toggle(panel) }
+        withAnimation(reduceMotion ? CinemaMotion.fade : panelMotion) {
+            if panel == .focus && state.panel != .focus { aiAssistant.close() }
+            state.toggle(panel)
+        }
     }
 
     private func openRailPanel(_ panel: CinemaPanel) { toggle(panel) }
@@ -2368,6 +2371,7 @@ struct OpticalShowcase {
         }
         switch command {
         case .menu: toggleMenu(control)
+        case .focus: toggle(.focus)
         case .clean: toggleCleanMonitor()
         case .guides:
             guard control.streaming else { return false }
@@ -2528,15 +2532,15 @@ struct OpticalShowcase {
         var body: some View {
             ZStack {
                 ZStack {
-                    Circle().strokeBorder(CinemaColor.amber, lineWidth: 1.2).frame(width: 32, height: 32)
+                    Circle().strokeBorder(CinemaColor.cinemaBlue, lineWidth: 1.2).frame(width: 32, height: 32)
                         .scaleEffect(expanded ? 1.5 : 0.65)
                         .opacity(expanded ? 0.2 : 0.87)
-                    Circle().fill(CinemaColor.amber).frame(width: 4, height: 4)
+                    Circle().fill(CinemaColor.cinemaBlue).frame(width: 4, height: 4)
                 }
                 .position(feedback.location)
                 Text("\(feedback.coordinate.x), \(feedback.coordinate.y)")
                     .font(.cinemaMono)
-                    .foregroundStyle(CinemaColor.amber)
+                    .foregroundStyle(CinemaColor.cinemaBlue)
                     .padding(.horizontal, 7).padding(.vertical, 4)
                     .background(.black.opacity(0.8), in: Capsule())
                     .position(x: feedback.location.x, y: max(18, feedback.location.y - 32))

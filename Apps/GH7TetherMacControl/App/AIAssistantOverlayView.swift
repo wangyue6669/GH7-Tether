@@ -28,7 +28,7 @@ import SwiftUI
                 if let box = item.region {
                     let rect = rect(for: box)
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(color(item.severity).opacity(0.85), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                        .stroke(CinemaColor.cinemaBlue.opacity(0.85), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                         .frame(width: rect.width, height: rect.height)
                         .position(x: rect.midX, y: rect.midY)
                         .allowsHitTesting(false)
@@ -57,15 +57,15 @@ import SwiftUI
                             .foregroundStyle(CinemaColor.cinemaBlue)
                     }
                     .padding(9)
-                    .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
+                    .cinemaGlass(RoundedRectangle(cornerRadius: 11, style: .continuous))
                     .transition(pop)
                 } else if let notice = assistant.notice {
                     Text(notice).font(.system(size: 12)).padding(9)
-                        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
+                        .cinemaGlass(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .transition(pop)
                 } else if assistant.showsDiagnosis && assistant.result?.items.isEmpty == true && !assistant.pending {
                     Text("当前画面暂无明显问题").font(.system(size: 12)).padding(9)
-                        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
+                        .cinemaGlass(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .transition(pop)
                 }
                 capsule
@@ -95,10 +95,8 @@ import SwiftUI
         .buttonStyle(.plain)
         .font(.system(size: 12, weight: .semibold))
         .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(.ultraThinMaterial, in: Capsule())
-        .background(.black.opacity(0.78), in: Capsule())
-        .overlay { Capsule().strokeBorder(.white.opacity(0.17), lineWidth: 0.8).allowsHitTesting(false) }
+        .frame(height: 44)
+        .cinemaGlass(Capsule())
     }
 
     private var unifiedControls: some View {
@@ -197,7 +195,7 @@ import SwiftUI
         let height: CGFloat = item.cameraAction == nil ? 106 : 136
         let left = anchor.x + width + 24 < size.width ? anchor.x + 18 : anchor.x - width - 18
         let x = min(max(left + width / 2, width / 2 + 8), size.width - width / 2 - 8)
-        let y = min(max(anchor.y + height / 2 + 12, height / 2 + 8), size.height - height / 2 - 54)
+        let y = min(max(anchor.y + height / 2 + 12, height / 2 + 8), size.height - height / 2 - 62)
         return VStack(alignment: .leading, spacing: 8) {
             Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
             ScrollView {
@@ -210,7 +208,7 @@ import SwiftUI
                 if assistant.receipts[item.index] != nil {
                     HStack {
                         Label(simulated ? "已应用于预览" : (adjustment.parameter == .peaking ? "已更新监看" : "已写入相机"), systemImage: "checkmark")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(CinemaColor.cinemaBlue)
                         Spacer()
                         Button("撤销") { change(item) }.disabled(assistant.writing || !canChange(item))
                             .foregroundStyle(CinemaColor.cinemaBlue)
@@ -226,11 +224,7 @@ import SwiftUI
         .font(.system(size: 12, weight: .semibold))
         .padding(12)
         .frame(width: width, height: height)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.16), lineWidth: 0.8)
-            .allowsHitTesting(false) }
-        .shadow(color: .black.opacity(0.34), radius: 16, y: 5)
+        .cinemaGlass(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .position(x: x, y: y)
     }
 
@@ -240,7 +234,11 @@ import SwiftUI
                 .font(.system(size: 11, weight: .bold).monospacedDigit())
                 .frame(width: 24, height: 24)
                 .background(.black.opacity(0.78), in: Circle())
-                .overlay { Circle().strokeBorder(color(item.severity), lineWidth: assistant.selected == item.index ? 1.8 : 1) }
+                .overlay {
+                        let selected = assistant.selected == item.index
+                        Circle().strokeBorder(selected ? CinemaColor.cinemaBlue : color(item.severity),
+                                              lineWidth: selected ? 1.8 : 1)
+                    }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("建议 \(item.index) · \(item.title)")
@@ -259,9 +257,9 @@ import SwiftUI
 
     private func color(_ severity: GH7AISeverity) -> Color {
         switch severity {
-        case .high: return Color(red: 1, green: 0.34, blue: 0.30)
-        case .medium: return CinemaColor.amber
-        case .low: return CinemaColor.cinemaBlue
+        case .high: return CinemaColor.red
+        case .medium: return CinemaColor.cinemaBlue
+        case .low: return CinemaColor.ink.opacity(0.66)
         }
     }
 

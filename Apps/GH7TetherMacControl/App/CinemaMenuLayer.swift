@@ -194,7 +194,7 @@ struct GH7MenuHint: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(.orange).frame(width: 5, height: 5)
+            Circle().fill(CinemaColor.cinemaBlue).frame(width: 5, height: 5)
             Text("GH7 机身菜单 · 直接点击操作 · 点空白处退出")
                 .font(.system(size: compact ? 9 : 11, weight: .medium))
                 .lineLimit(1).minimumScaleFactor(0.70)

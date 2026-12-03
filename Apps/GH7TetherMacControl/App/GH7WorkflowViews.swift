@@ -9,7 +9,6 @@ extension GH7WorkflowDrawer {
     var title: String {
         switch self {
         case .lut: return "照片格调"
-        case .lens: return "镜头"
         case .tint: return "白平衡色调"
         case .guides: return "构图参考线与水平仪"
         case .body: return "机身快捷"
@@ -29,7 +28,7 @@ struct GH7LUTBadge: View {
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .padding(.horizontal, 5).padding(.vertical, 3)
                 .foregroundStyle(.white)
-                .background(active ? Color(red: 0.78, green: 0.15, blue: 0.15) : .clear,
+                .background(active ? Color(red: 0.20, green: 0.58, blue: 1) : .clear,
                             in: RoundedRectangle(cornerRadius: 4))
                 .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(active ? 0 : 0.38)) }
                 .frame(minHeight: 30)
@@ -44,28 +43,19 @@ struct GH7LUTBadge: View {
 struct GH7WorkflowReadout: View {
     let title: String
     let value: String
-    let badge: String?
     let compact: Bool
-    let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: compact ? 2 : 4) {
-                HStack(spacing: 3) {
-                    Text(title).font(.system(size: compact ? 8 : 10)).foregroundStyle(.white.opacity(0.60))
-                    if let badge {
-                        Text(badge).font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 3).background(.blue.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-                    }
-                }
-                Text(value).font(.system(size: compact ? 12 : 16, weight: .semibold, design: .monospaced))
-                    .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
-            }
-            .foregroundStyle(.white).fixedSize(horizontal: true, vertical: false)
-            .frame(minHeight: compact ? 26 : 38).contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+            Text(title).font(.system(size: compact ? 8 : 10)).foregroundStyle(.white.opacity(0.60))
+            Text(value).font(.system(size: compact ? 12 : 16, weight: .semibold, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title) \(value)")
+        .foregroundStyle(.white).fixedSize(horizontal: true, vertical: false)
+        .frame(minHeight: compact ? 26 : 38)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }
 
@@ -128,18 +118,6 @@ struct GH7WorkflowPanel: View {
 
     @ViewBuilder private var options: some View {
         switch drawer {
-        case .lens:
-            Text(state?.focalLengthMm.flatMap { $0 > 0 ? "\($0) mm" : nil } ?? "--mm")
-                .font(.system(size: 20, weight: .semibold, design: .monospaced))
-            let tele = state?.tele
-            let enabledValue: UInt32 = tele == .movieTele ? 4097 : 2
-            let offValue: UInt32 = tele == .movieTele ? 4096 : 0
-            let target = state?.exTeleEnabled == true ? offValue : enabledValue
-            GH7WorkflowPill(title: "1.4× 扩展长焦", selected: state?.exTeleEnabled == true,
-                            enabled: editable && tele.flatMap { state?.choice($0)?.permits(target) } == true) {
-                if let tele { perform(.set(tele, target)) }
-            }
-            if tele == nil { note("相机当前模式未提供扩展长焦档位。") }
         case .tint:
             axis("G–M", parameter: .wbGM)
             axis("A–B", parameter: .wbAB)

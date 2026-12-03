@@ -6,24 +6,19 @@ enum CinemaColor {
     static let railOuter = Color(red: 4 / 255, green: 6 / 255, blue: 10 / 255)
     static let cinemaBlue = Color(red: 52 / 255, green: 148 / 255, blue: 1)
     static let cinemaBlueSurface = Color(red: 12 / 255, green: 34 / 255, blue: 60 / 255)
-    static let solidGreen = Color(red: 36 / 255, green: 161 / 255, blue: 72 / 255)
-    static let batteryAmber = Color(red: 217 / 255, green: 130 / 255, blue: 43 / 255)
     static let batteryRed = Color(red: 229 / 255, green: 57 / 255, blue: 53 / 255)
     static let recordIdle = Color(red: 158 / 255, green: 23 / 255, blue: 20 / 255)
 
     static func batterySurface(_ percent: Int?) -> Color {
         guard let percent else { return cinemaBlue }
-        if percent <= 10 { return batteryRed }
-        if percent <= 20 { return batteryAmber }
-        return solidGreen
+        if percent <= 20 { return batteryRed }
+        return cinemaBlue
     }
     static let panel = Color(red: 11 / 255, green: 12 / 255, blue: 14 / 255)
     static let ink = Color(red: 245 / 255, green: 247 / 255, blue: 250 / 255)
     static let muted = Color(red: 142 / 255, green: 146 / 255, blue: 155 / 255)
     static let line = Color.white.opacity(0.08)
-    static let amber = Color(red: 245 / 255, green: 184 / 255, blue: 46 / 255)
     static let red = Color(red: 1, green: 45 / 255, blue: 45 / 255)
-    static let green = Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
 }
 
 enum CinemaMotion {
@@ -46,6 +41,24 @@ extension Font {
 }
 
 extension View {
+    func cinemaGlass<S: InsettableShape>(_ shape: S, tint: Color = .clear, shadow: Bool = true) -> some View {
+        background {
+            shape.fill(.ultraThinMaterial)
+                .overlay {
+                    shape.fill(LinearGradient(colors: [.white.opacity(0.14), .black.opacity(0.24), .black.opacity(0.54)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                .overlay { shape.fill(tint) }
+        }
+        .overlay {
+            shape.strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.08), .white.opacity(0.16)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: shadow ? .black.opacity(0.35) : .clear, radius: 10, y: 4)
+    }
+
     func cinemaNumeric<Value: Equatable>(_ value: Value) -> some View {
         modifier(CinemaNumericTransition(value: value))
     }
@@ -95,11 +108,11 @@ struct CinemaIconButton: View {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .medium))
                 .frame(width: 36, height: 38)
-                .foregroundStyle(active ? CinemaColor.amber : CinemaColor.ink)
+                .foregroundStyle(active ? CinemaColor.cinemaBlue : CinemaColor.ink)
                 .background(.white.opacity(active ? 0.08 : 0.025), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .topTrailing) {
                     if notice {
-                        Circle().fill(CinemaColor.amber).frame(width: 5, height: 5).padding(5)
+                        Circle().fill(CinemaColor.cinemaBlue).frame(width: 5, height: 5).padding(5)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }

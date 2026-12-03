@@ -5,207 +5,194 @@ import SwiftUI
 private let focusPanelSpring = Animation.spring(response: 0.34, dampingFraction: 0.88)
 
 struct FocusRockerBar: View {
-    static let width: CGFloat = 72
-    private static let drawerWidths: [CGFloat] = [236, 288, 338, 384]
-    private static let drawerInset = width + 8
+    static let width: CGFloat = 74
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     let focus: GH7CinemaFocusState
     let viewportWidth: CGFloat
     let electronicAvailable: Bool
     let autofocusEnabled: Bool
     let dispatch: (GH7ControlAction) -> Void
 
-    private var drawerWidth: CGFloat {
-        min(Self.drawerWidths[focus.visibleBookmarkCount - 2], max(0, viewportWidth / 2 - Self.drawerInset))
-    }
     private var motion: Animation { reduceMotion ? CinemaMotion.fade : focusPanelSpring }
-    private var slotTransition: AnyTransition {
-        reduceMotion ? .opacity : .scale(scale: 0.72, anchor: .trailing).combined(with: .opacity)
+    private var transition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .trailing).combined(with: .opacity)
     }
+    private var manualEnabled: Bool { electronicAvailable && focus.isManualFocusMode }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            rackControls
-                .animation(motion, value: focus.visibleBookmarkCount)
-                .frame(width: drawerWidth, alignment: .trailing)
-                .animation(reduceMotion ? nil : focusPanelSpring, value: focus.visibleBookmarkCount)
-                .padding(.trailing, Self.drawerInset)
-                .padding(.bottom, 8)
+            if focus.rackDrawerExpanded || focus.isRacking {
+                rackControls
+                    .padding(.trailing, Self.width + 20)
+                    .padding(.bottom, 10)
+                    .transition(transition)
+            }
             rail
+                .padding(.vertical, 8)
+                .padding(.trailing, 8)
         }
         .animation(motion, value: focus.rackDrawerExpanded)
+        .animation(motion, value: focus.visibleBookmarkCount)
         .animation(motion, value: focus.isRacking)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("电子跟焦")
+        .accessibilityLabel("电影跟焦")
     }
 
     private var rail: some View {
-        VStack(spacing: 0) {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return VStack(spacing: 4) {
             Button { dispatch(.afOneshot) } label: {
                 Text("AF-ON")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .frame(maxWidth: .infinity).frame(height: 34)
+                    .frame(width: 56, height: 30)
+                    .cinemaGlass(RoundedRectangle(cornerRadius: 9, style: .continuous), shadow: false)
                     .contentShape(Rectangle())
             }
             .buttonStyle(CinemaButtonStyle())
             .disabled(!autofocusEnabled)
             .help("单次自动对焦（A）")
+            .accessibilityLabel("单次自动对焦")
             .overlay(alignment: .trailing) {
                 if !focus.isManualFocusMode {
                     Text("机背拨杆切至 MF 后可用电子跟焦")
-                        .font(.cinemaLabel)
-                        .foregroundStyle(CinemaColor.amber)
+                        .font(.system(size: 11, weight: .medium))
                         .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(.black.opacity(0.88), in: Capsule())
+                        .cinemaGlass(Capsule())
                         .fixedSize().offset(x: -(Self.width + 8))
                         .allowsHitTesting(false)
                 }
             }
-            Divider().overlay(CinemaColor.line)
-            CinemaFocusWheel(focus: focus, enabled: electronicAvailable && focus.isManualFocusMode) {
-                dispatch(.focusScrubPosition($0))
-            }
-            Divider().overlay(CinemaColor.line)
-            Button { dispatch(.focusSetRackDrawerExpanded(!focus.rackDrawerExpanded)) } label: {
-                RackFocusMark()
-                    .stroke(focus.rackDrawerExpanded ? CinemaColor.amber : CinemaColor.muted,
-                            style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round))
-                    .frame(width: 25, height: 17)
-                    .frame(maxWidth: .infinity).frame(height: 38)
+            CinemaFocusWheel(focus: focus, enabled: manualEnabled) { dispatch(.focusScrubPosition($0)) }
+            Button { dispatch(CinemaFocusBookmarkControls.farFocus) } label: {
+                Image(systemName: "infinity")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .frame(width: 56, height: 30)
                     .contentShape(Rectangle())
             }
             .buttonStyle(CinemaButtonStyle())
-            .accessibilityLabel(focus.rackDrawerExpanded ? "收起移焦" : "展开移焦")
-            .accessibilityAddTraits(focus.rackDrawerExpanded ? .isSelected : [])
-            .help(focus.rackDrawerExpanded ? "收起前景与背景移焦" : "展开前景与背景移焦")
-            .disabled(!electronicAvailable)
+            .disabled(!manualEnabled)
+            .help("推至远焦 · 右键展开或收起点位")
+            .accessibilityLabel("推至远焦")
+            .accessibilityAction(named: Text("显示或隐藏跟焦点位")) { toggleRackDrawer() }
+            .contextMenu {
+                Button(focus.rackDrawerExpanded ? "隐藏跟焦点位" : "显示跟焦点位", action: toggleRackDrawer)
+            }
         }
+        .padding(.vertical, 7)
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .background(.ultraThinMaterial)
-        .background(.black.opacity(0.78))
-        .overlay(alignment: .leading) {
-            Rectangle().fill(.white.opacity(0.16)).frame(width: 1).allowsHitTesting(false)
-        }
+        .cinemaGlass(shape)
+    }
+
+    private func toggleRackDrawer() {
+        guard electronicAvailable else { return }
+        dispatch(.focusSetRackDrawerExpanded(!focus.rackDrawerExpanded))
     }
 
     private var rackControls: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        HStack(spacing: 6) {
+            if focus.rackDrawerExpanded {
+                ForEach(focus.visibleBookmarkSlots, id: \.self) { slot in
+                    CinemaFocusBookmarkSlotView(controls: .init(slot: slot, focus: focus),
+                        removable: focus.canRemoveLastBookmarkSlot && slot == focus.visibleBookmarkSlots.last,
+                        dispatch: dispatch)
+                        .transition(transition)
+                }
+                if focus.canAddBookmarkSlot {
+                    Button { dispatch(.focusAddBookmarkSlot) } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 30, height: 30)
+                            .cinemaGlass(Capsule(), shadow: false)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(CinemaButtonStyle())
+                    .help("添加跟焦点位")
+                    .accessibilityLabel("添加跟焦点位")
+                    .transition(.opacity)
+                }
+                Circle().fill(.white.opacity(0.28)).frame(width: 3, height: 3)
+                RackPresetSlider(mode: focus.rackMode) { dispatch(.focusSetRackMode($0)) }
+                    .frame(width: min(180, max(144, viewportWidth - 250)))
+            }
             if focus.isRacking {
                 CinemaFocusProgress(focus: focus) { dispatch(.focusCancelRack) }
-                    .transition(slotTransition)
-            }
-            if focus.rackDrawerExpanded {
-                VStack(spacing: 6) {
-                    HStack(spacing: 6) {
-                        ForEach(focus.visibleBookmarkSlots, id: \.self) { slot in
-                            bookmark(slot).transition(slotTransition)
-                        }
-                        if focus.canAddBookmarkSlot {
-                            slotButton("plus", title: "添加焦点", action: .focusAddBookmarkSlot)
-                                .transition(.opacity)
-                        }
-                        if focus.canRemoveLastBookmarkSlot, let last = focus.visibleBookmarkSlots.last {
-                            slotButton("minus", title: "移除焦点 \(last.rawValue)", action: .focusRemoveLastBookmarkSlot)
-                                .transition(.opacity)
-                        }
-                    }
-                    RackPresetSlider(mode: focus.rackMode) { dispatch(.focusSetRackMode($0)) }
-                }
-                .padding(8)
-                .cinemaPanel(cornerRadius: 11)
-                .transition(slotTransition)
+                    .transition(transition)
             }
         }
-        .disabled(!electronicAvailable || !focus.isManualFocusMode)
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .fixedSize(horizontal: true, vertical: false)
+        .foregroundStyle(.white)
+        .cinemaGlass(Capsule())
+        .disabled(!manualEnabled)
     }
+}
 
-    private func slotButton(_ symbol: String, title: String, action: GH7ControlAction) -> some View {
-        Button { dispatch(action) } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(symbol == "plus" ? CinemaColor.ink : CinemaColor.muted)
-                .frame(width: 23, height: 28)
-                .background(.white.opacity(symbol == "plus" ? 0.09 : 0.045), in: Capsule())
-                .overlay { Capsule().strokeBorder(CinemaColor.line).allowsHitTesting(false) }
+private struct CinemaFocusBookmarkSlotView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+    let controls: CinemaFocusBookmarkControls
+    let removable: Bool
+    let dispatch: (GH7ControlAction) -> Void
+
+    private var label: String { controls.slot.rawValue }
+
+    var body: some View {
+        Button { dispatch(controls.primaryAction) } label: {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(controls.stored ? 1 : 0.70))
+                .frame(width: 34, height: 30)
+                .background {
+                    if controls.stored {
+                        Capsule().fill(.clear)
+                            .cinemaGlass(Capsule(), tint: controls.active ? CinemaColor.cinemaBlue.opacity(0.47) : .clear,
+                                         shadow: false)
+                    } else {
+                        Capsule().strokeBorder(.white.opacity(0.30), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(CinemaButtonStyle())
-        .help(title)
-        .accessibilityLabel(title)
-    }
-
-    private func bookmark(_ slot: GH7FocusBookmarkSlot) -> some View {
-        let stored = focus.bookmarks[slot] != nil
-        let active = focus.isRacking && focus.rackTargetSlot == slot
-        let tint = focusBookmarkColor(slot)
-        return HStack(spacing: 0) {
-            bookmarkButton(stored ? slot.rawValue : "设 " + slot.rawValue, tint: tint,
-                           action: stored ? .focusRack(slot) : .focusSetBookmark(slot))
-                .help(stored ? "移焦到 \(slot.rawValue)" : "将当前焦点设为 \(slot.rawValue)")
-                .accessibilityLabel(stored ? "移焦到 \(slot.rawValue)" : "设定焦点 \(slot.rawValue)")
-                .disabled(!stored && focus.currentPosition == nil)
-            if stored {
-                Rectangle().fill(tint.opacity(0.23)).frame(width: 1, height: 13)
-                    .transition(slotTransition)
-                bookmarkButton("设", tint: tint, action: .focusSetBookmark(slot))
-                    .help("将当前焦点设为 \(slot.rawValue)")
-                    .accessibilityLabel("重新设定焦点 \(slot.rawValue)")
-                    .disabled(focus.currentPosition == nil)
-                    .transition(slotTransition)
+        .disabled(!controls.stored && controls.focus.currentPosition == nil)
+        .help(controls.stored ? "移焦到 \(label)" : "将当前焦点设为 \(label)")
+        .accessibilityLabel(controls.stored ? "移焦到 \(label)" : "设定点位 \(label)")
+        .accessibilityAddTraits(controls.active ? .isSelected : [])
+        .contextMenu { bookmarkActions }
+        .accessibilityActions { bookmarkActions }
+        .overlay(alignment: .topTrailing) {
+            if controls.showsDelete(hovered: hovered) {
+                Button { dispatch(controls.clearAction) } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 16, height: 16)
+                        .background(CinemaColor.red, in: Circle())
+                }
+                .buttonStyle(CinemaButtonStyle())
+                .help("删除点位 \(label)")
+                .accessibilityLabel("删除点位 \(label)")
+                .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity)
-        .background(tint.opacity(active ? 0.24 : 0.10), in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(tint.opacity(active ? 0.85 : 0.36)).allowsHitTesting(false)
-        }
-        .overlay {
-            if active && !reduceMotion {
-                Capsule().strokeBorder(tint, lineWidth: 1.6)
-                    .phaseAnimator([false, true]) { border, bright in
-                        border.opacity(bright ? 0.94 : 0.22)
-                    } animation: { _ in .easeInOut(duration: 0.65) }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .animation(motion, value: stored)
-        .animation(motion, value: active)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? CinemaMotion.fade : focusPanelSpring, value: hovered)
+        .animation(reduceMotion ? CinemaMotion.fade : focusPanelSpring, value: controls.stored)
+        .animation(reduceMotion ? CinemaMotion.fade : focusPanelSpring, value: controls.active)
     }
 
-    private func bookmarkButton(_ title: String, tint: Color, action: GH7ControlAction) -> some View {
-        Button { dispatch(action) } label: {
-            Text(title).font(.cinemaLabel).foregroundStyle(tint)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .contentTransition(.opacity)
-                .frame(maxWidth: .infinity).frame(height: 28)
-                .contentShape(Rectangle())
+    @ViewBuilder private var bookmarkActions: some View {
+        if controls.stored {
+            Button("更新至当前焦点") { dispatch(controls.overwriteAction) }
+                .disabled(controls.focus.currentPosition == nil)
+            Button("删除点位", role: .destructive) { dispatch(controls.clearAction) }
         }
-        .buttonStyle(CinemaButtonStyle())
-    }
-}
-
-private func focusBookmarkColor(_ slot: GH7FocusBookmarkSlot) -> Color {
-    switch slot {
-    case .a: return CinemaColor.amber
-    case .b: return CinemaColor.cinemaBlue
-    case .c: return Color(red: 0.20, green: 0.84, blue: 0.60)
-    case .d: return Color(red: 0.68, green: 0.56, blue: 0.98)
-    case .e: return Color(red: 0.98, green: 0.45, blue: 0.54)
-    }
-}
-
-private struct RackFocusMark: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width, h = rect.height
-        var path = Path()
-        path.addLines([CGPoint(x: 0.06 * w, y: 0.89 * h), CGPoint(x: 0.38 * w, y: 0.16 * h),
-                       CGPoint(x: 0.69 * w, y: 0.89 * h), CGPoint(x: 0.06 * w, y: 0.89 * h)])
-        path.addLines([CGPoint(x: 0.56 * w, y: 0.60 * h), CGPoint(x: 0.72 * w, y: 0.34 * h),
-                       CGPoint(x: 0.94 * w, y: 0.89 * h), CGPoint(x: 0.69 * w, y: 0.89 * h)])
-        return path
+        if removable {
+            Button("移除扩展槽 \(label)") { dispatch(.focusRemoveLastBookmarkSlot) }
+        }
     }
 }
 
@@ -286,7 +273,7 @@ private struct CinemaFocusWheel: View {
         .overlay(alignment: .trailing) {
             if enabled {
                 readout(position: position, fraction: fraction)
-                    .offset(x: -(FocusRockerBar.width + 8))
+                    .offset(x: -(FocusRockerBar.width + 5))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -307,18 +294,14 @@ private struct CinemaFocusWheel: View {
     }
 
     private func readout(position: Double?, fraction: Double) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
-            Text(position == nil ? "—.———" : normalizedLabel(fraction))
-                .font(.system(size: 19, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white)
-            Text(verbatim: position.map { "ENC " + String(Int($0.rounded())) } ?? "ENC —")
-                .font(.system(size: 9, weight: .medium, design: .monospaced))
-                .foregroundStyle(CinemaColor.muted)
-        }
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(.black.opacity(0.90), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(CinemaColor.line) }
-        .fixedSize()
+        Text(position == nil ? "—.——" : String(format: "%.2f", fraction))
+            .font(.system(size: 14, weight: .semibold, design: .monospaced))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .frame(height: 27)
+            .cinemaGlass(Capsule())
+            .fixedSize()
     }
 
     private func wheelScale(fraction: Double, travelHeight: CGFloat) -> some View {
@@ -369,7 +352,8 @@ private struct CinemaFocusWheel: View {
             let center = geometry.size.height / 2
             let markers = positionedBookmarks(center: center, fraction: fraction, travelHeight: travelHeight)
             ForEach(markers, id: \.slot) { marker in
-                let tint = focusBookmarkColor(marker.slot)
+                let selected = CinemaFocusBookmarkControls(slot: marker.slot, focus: focus).active
+                let tint = selected ? CinemaColor.cinemaBlue : .white.opacity(0.28)
                 ZStack(alignment: .topLeading) {
                     if marker.y != marker.tick {
                         Path { line in
@@ -379,7 +363,7 @@ private struct CinemaFocusWheel: View {
                     }
                     Text(marker.slot.rawValue)
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(width: 15, height: 14)
                         .background(tint, in: RoundedRectangle(cornerRadius: 3))
                         .position(x: 10, y: marker.y)
@@ -399,10 +383,15 @@ private struct CinemaFocusWheel: View {
         }.sorted {
             $0.1 == $1.1 ? $0.0.rawValue < $1.0.rawValue : $0.1 > $1.1
         }
-        var previous = -CGFloat.infinity
-        return ordered.map { slot, value in
-            let tick = center + (fraction - GH7FocusEncoderScale.fraction(of: value)) * travelHeight
-            let y = max(tick, previous + 16)
+        let top = center * 0.30
+        let bottom = center * 1.70
+        let spacing = min(16, (bottom - top) / CGFloat(max(1, ordered.count - 1)))
+        var previous = top - spacing
+        return ordered.enumerated().map { index, bookmark in
+            let (slot, value) = bookmark
+            let tick = min(bottom, max(top, center + (fraction - GH7FocusEncoderScale.fraction(of: value)) * travelHeight))
+            let latest = bottom - spacing * CGFloat(ordered.count - index - 1)
+            let y = min(latest, max(tick, previous + spacing))
             previous = y
             return (slot, y, tick)
         }
@@ -468,25 +457,26 @@ private struct RackPresetSlider: View {
             let slot = geometry.size.width / CGFloat(presets.count)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.07))
-                Capsule().fill(CinemaColor.amber)
-                    .frame(width: max(0, slot - 4), height: 23)
+                Capsule().fill(CinemaColor.cinemaBlue.opacity(0.68))
+                    .frame(width: max(0, slot - 4), height: 30)
                     .offset(x: slot * CGFloat(selected) + 2)
+                    .animation(reduceMotion ? nil : focusPanelSpring, value: selected)
                 HStack(spacing: 0) {
                     ForEach(presets.indices, id: \.self) { index in
                         Text(presets[index].title)
-                            .font(.cinemaLabel)
-                            .foregroundStyle(index == selected ? .black : CinemaColor.ink)
+                            .font(.system(size: 13, weight: index == selected ? .semibold : .medium, design: .monospaced))
+                            .foregroundStyle(.white.opacity(index == selected ? 1 : 0.68))
                             .frame(width: slot)
                     }
                 }
             }
             .contentShape(Capsule())
-            .animation(reduceMotion ? nil : focusPanelSpring, value: selected)
+            .animation(reduceMotion ? CinemaMotion.fade : focusPanelSpring, value: selected)
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($preview) { value, index, _ in index = indexAt(value.location.x, slot: slot) }
                 .onEnded { value in change(presets[indexAt(value.location.x, slot: slot)]) })
         }
-        .frame(height: 27)
+        .frame(height: 30)
         .accessibilityRepresentation {
             HStack {
                 ForEach(presets.indices, id: \.self) { index in
@@ -504,6 +494,7 @@ private struct RackPresetSlider: View {
 }
 
 private struct CinemaFocusProgress: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let focus: GH7CinemaFocusState
     let stop: () -> Void
 
@@ -511,7 +502,7 @@ private struct CinemaFocusProgress: View {
         HStack(spacing: 8) {
             Group {
                 if let rack = focus.activeRack {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60)) { _ in
+                    TimelineView(.periodic(from: .now, by: reduceMotion ? 0.25 : 0.04)) { _ in
                         let now = ProcessInfo.processInfo.systemUptime
                         Text("\(focus.rackMode.title) · \(Int(rack.progress(at: now) * 100))%")
                     }
@@ -530,6 +521,5 @@ private struct CinemaFocusProgress: View {
             .accessibilityLabel("停止移焦")
         }
         .padding(.leading, 9).padding(.trailing, 3).padding(.vertical, 3)
-        .cinemaPanel(cornerRadius: 14)
     }
 }

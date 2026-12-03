@@ -133,7 +133,7 @@ public struct GH7CameraClock: Codable, Equatable, Sendable {
 }
 
 public enum GH7WorkflowDrawer: String, Equatable, Sendable {
-    case lut, lens, tint, guides, body
+    case lut, tint, guides, body
 }
 
 public enum GH7WorkflowAction: Codable, Equatable, Sendable {

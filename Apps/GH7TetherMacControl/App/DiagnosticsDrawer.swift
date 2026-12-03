@@ -20,7 +20,7 @@ struct DiagnosticsDrawer: View {
                 } label: {
                     Label(copied == nil ? "复制日志路径" : "已复制",
                           systemImage: copied == nil ? "doc.on.doc" : "checkmark")
-                        .foregroundStyle(copied == nil ? CinemaColor.ink : CinemaColor.green)
+                        .foregroundStyle(copied == nil ? CinemaColor.ink : CinemaColor.cinemaBlue)
                         .contentTransition(.opacity)
                 }
                 .buttonStyle(CinemaButtonStyle())
@@ -70,11 +70,11 @@ private struct DiagnosticRows: View, Equatable {
                             .foregroundStyle(CinemaColor.muted)
                         Text(entry.opcode ?? entry.operation).frame(width: 89, alignment: .leading)
                         Text(entry.responseCode ?? "—").frame(width: 53, alignment: .leading)
-                            .foregroundStyle(entry.error == nil ? CinemaColor.ink : CinemaColor.amber)
+                            .foregroundStyle(entry.error == nil ? CinemaColor.ink : CinemaColor.red)
                         if let elapsed = entry.elapsedMilliseconds { Text(String(format: "%.1f ms", elapsed)) }
                         Text(entry.params.map { String(format: "0x%08X", $0) }.joined(separator: " "))
                         if let out = entry.outHex { Text(out).foregroundStyle(CinemaColor.muted) }
-                        if let error = entry.error { Text(error).foregroundStyle(CinemaColor.amber) }
+                        if let error = entry.error { Text(error).foregroundStyle(CinemaColor.red) }
                     }
                     .font(.cinemaMono)
                     .textSelection(.enabled)
@@ -181,7 +181,7 @@ struct CinemaSettingsStage: View {
             row("机身型号", [control.model, control.firmware.map { "FW \($0)" }].compactMap { $0 }.joined(separator: " · "))
             if let mode = control.usbMode { row("相机 USB 模式", mode.label) }
             row("录像规格", control.recordingFormat?.summary ?? "—")
-            row("会话状态", control.phase.rawValue, color: control.streaming ? CinemaColor.green : CinemaColor.muted)
+            row("会话状态", control.phase.rawValue, color: control.streaming ? CinemaColor.cinemaBlue : CinemaColor.muted)
             Toggle("纯净监看（H）", isOn: Binding(get: { clean }, set: { if $0 != clean { toggleClean() } }))
                 .toggleStyle(.switch).font(.system(size: 12))
             HStack(spacing: 9) {

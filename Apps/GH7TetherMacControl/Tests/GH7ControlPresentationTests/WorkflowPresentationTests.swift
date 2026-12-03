@@ -7,7 +7,7 @@ import GH7MacControlKit
 
 final class WorkflowPresentationTests: XCTestCase {
     @MainActor func testMacWorkflowDrawersLeaveTheirOuterSurfaceToTheHost() throws {
-        for drawer in [GH7WorkflowDrawer.lens, .tint, .body, .lut, .guides] {
+        for drawer in [GH7WorkflowDrawer.tint, .body, .lut, .guides] {
             let view = GH7WorkflowPanel(drawer: drawer, state: nil, editable: false, clockButtonTitle: "同步 Mac 时间",
                 restoreLUT: .constant(false), showLevel: .constant(false), swapAxes: .constant(false),
                 flipRoll: .constant(false), flipPitch: .constant(false),
@@ -26,6 +26,13 @@ final class WorkflowPresentationTests: XCTestCase {
             }
             XCTAssertEqual(pixel[3], 0, "\(drawer): Mac content must not add a second shell")
         }
+    }
+
+    func testLensReadoutHasNoWorkflowDrawerOrButton() {
+        XCTAssertNil(GH7WorkflowDrawer(rawValue: "lens"))
+        let readout = GH7WorkflowReadout(title: "镜头", value: "25mm", compact: false)
+        XCTAssertEqual(readout.value, "25mm")
+        XCTAssertFalse(String(reflecting: type(of: readout.body)).contains("Button"))
     }
 
     func testAppIconIsARealResourceOfTheMacAppTarget() throws {

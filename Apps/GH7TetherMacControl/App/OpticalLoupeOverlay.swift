@@ -57,11 +57,11 @@ struct OpticalLoupeOverlay: View {
                 cross.addLine(to: CGPoint(x: c.x + 8, y: c.y))
                 cross.move(to: CGPoint(x: c.x, y: c.y - 8))
                 cross.addLine(to: CGPoint(x: c.x, y: c.y + 8))
-                context.stroke(cross, with: .color(CinemaColor.amber), lineWidth: 0.7)
+                context.stroke(cross, with: .color(CinemaColor.cinemaBlue), lineWidth: 0.7)
             }
             Text("2.5× MF").font(.cinemaMono)
                 .padding(.horizontal, 7).padding(.vertical, 3)
-                .foregroundStyle(CinemaColor.amber).background(.black.opacity(0.81), in: Capsule())
+                .foregroundStyle(CinemaColor.cinemaBlue).background(.black.opacity(0.81), in: Capsule())
                 .offset(y: 48)
         }
         .frame(width: diameter, height: diameter)

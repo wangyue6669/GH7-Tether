@@ -98,7 +98,7 @@ struct WirelessCapsuleView: View {
                 .help("正在查找无线主机")
             }
             if let error {
-                Text(error).font(.system(size: 11)).foregroundStyle(CinemaColor.amber)
+                Text(error).font(.system(size: 11)).foregroundStyle(CinemaColor.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

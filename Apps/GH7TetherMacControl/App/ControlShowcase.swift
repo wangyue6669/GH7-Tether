@@ -7,6 +7,10 @@ import SwiftUI
 
 @MainActor enum ControlShowcase {
     static func run(output: URL) async throws {
+        if output.lastPathComponent == "stage41-glass" {
+            try await runStage41(output: output)
+            return
+        }
         if output.lastPathComponent == "stage40-demo" {
             try await runStage40Demo(output: output)
             return
@@ -1101,6 +1105,33 @@ import SwiftUI
             throw CocoaError(.fileWriteUnknown)
         }
         return try CinemaDemo(sample: sample, frame: frame, menuFrame: menuFrame, ghost: ghost, formats: formats)
+    }
+
+    private static func runStage41(output: URL) async throws {
+        let session = GH7MacControlSession.demoSession()
+        var demo = try demoFixture()
+        demo.apply(.focusScrubPosition(1150))
+        demo.apply(.focusSetBookmark(.a))
+        demo.apply(.focusScrubPosition(2370))
+        demo.apply(.focusSetBookmark(.b))
+        demo.apply(.focusScrubPosition(1800))
+        let focus = try await render(ControlView(session: session, offline: true,
+            initialState: CinemaInteraction(panel: .focus), demo: demo), windowTitle: MacControlApp.demoWindowTitle)
+        var assistant = demo.ai
+        assistant.initiallyEnabled = true
+        let aiImage = try await render(ControlView(session: session, offline: true, aiShowcase: assistant, demo: demo),
+                                      windowTitle: MacControlApp.demoWindowTitle)
+        let ai = GH7AIAudit.snapshot
+        guard ai.requests == 0, ai.keychainAccesses == 0, CinemaDisplayWakeLock.activeCount == 0 else {
+            throw GH7AIError.unavailable
+        }
+        try writeWirelessShowcase([
+            ("01-stage41-unified-rail-and-focus.png", focus),
+            ("02-stage41-liquid-glass-ai.png", aiImage)
+        ], output: output, session: session, stage: "41-glass",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "OFFLINE_GLASS_FOCUS_AND_AI", "ghostOpacity": 0.55,
+                       "aiNetworkRequests": ai.requests, "aiKeychainAccesses": ai.keychainAccesses])
     }
 
     private static func runStage40Demo(output: URL) async throws {

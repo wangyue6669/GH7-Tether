@@ -25,6 +25,50 @@ final class CinemaFocusShortcutTests: XCTestCase {
         XCTAssertNil(policy().rackSlot(for: 1))
     }
 
+    func testBookmarkSlotTapOverwriteAndHoverDeleteUseTheSameLocalActions() {
+        var scheduler = GH7CinemaFocusScheduler()
+        scheduler.setManualFocusMode(true)
+        scheduler.confirm(1400)
+        let empty = CinemaFocusBookmarkControls(slot: .a, focus: scheduler.state)
+        XCTAssertFalse(empty.showsDelete(hovered: true))
+        guard case .focusSetBookmark(.a) = empty.primaryAction else { return XCTFail("Expected first tap to set A") }
+        scheduler.setBookmark(.a)
+
+        var stored = CinemaFocusBookmarkControls(slot: .a, focus: scheduler.state)
+        XCTAssertTrue(stored.active)
+        XCTAssertFalse(stored.showsDelete(hovered: false))
+        XCTAssertTrue(stored.showsDelete(hovered: true))
+        guard case .focusRack(.a) = stored.primaryAction else { return XCTFail("Expected stored tap to move to A") }
+        guard case .focusSetBookmark(.a) = stored.overwriteAction else { return XCTFail("Expected context action to update A") }
+        scheduler.confirm(1900)
+        scheduler.setBookmark(.a)
+        XCTAssertEqual(scheduler.state.bookmarks[.a], 1900)
+        scheduler.confirm(1600)
+        scheduler.startRack(to: .a, at: 10)
+        XCTAssertTrue(scheduler.state.isRacking)
+
+        guard case .focusClearBookmark(.a) = stored.clearAction else { return XCTFail("Expected delete to clear A") }
+        scheduler.clearBookmark(.a)
+        XCTAssertFalse(scheduler.state.isRacking)
+        XCTAssertEqual(scheduler.state.visibleBookmarkSlots, [.a, .b])
+        XCTAssertNil(scheduler.state.bookmarks[.a])
+        stored = CinemaFocusBookmarkControls(slot: .a, focus: scheduler.state)
+        XCTAssertFalse(stored.showsDelete(hovered: true))
+        guard case .focusSetBookmark(.a) = stored.primaryAction else { return XCTFail("Expected cleared A to be reusable") }
+        scheduler.confirm(1800)
+        scheduler.setBookmark(.a)
+        for slot in [GH7FocusBookmarkSlot.c, .d, .e] {
+            scheduler.addBookmarkSlot()
+            scheduler.setBookmark(slot)
+        }
+        XCTAssertEqual(scheduler.state.visibleBookmarkSlots, [.a, .b, .c, .d, .e])
+        XCTAssertEqual(scheduler.state.bookmarks[.e], 1800)
+        guard case .focusScrubPosition(let target) = CinemaFocusBookmarkControls.farFocus else {
+            return XCTFail("Far focus must use absolute scrubbing")
+        }
+        XCTAssertEqual(target, GH7FocusEncoderScale.travel.upperBound)
+    }
+
     func testEscapeStopsRackBeforeClosingAIAndFallsThroughWhenIdle() {
         var state = GH7CinemaFocusState(currentPosition: 1200, bookmarks: [.a: 800], isManualFocusMode: true)
         state.activeRack = .init(start: 1200, target: 800, beganAt: 10, duration: 3)

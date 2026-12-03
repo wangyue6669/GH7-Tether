@@ -2774,6 +2774,40 @@ extension GH7ControlSessionTests {
         try await until("会话安全关闭") { session.canExit }
     }
 
+    func testClearingInFlightFocusTargetStopsMotorAndRetainsEmptySlot() async throws {
+        let mock = SessionMock()
+        mock.cinemaFocusMode = 3
+        let (session, output) = setup(mock)
+        defer { mock.releaseCinemaFocus(); session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        try await prepareCinemaFocus(session)
+        session.enqueue(.focusSetBookmark(.b))
+        XCTAssertEqual(session.cinemaFocus.bookmarks[.b], 1420)
+        session.enqueue(.focusScrubPosition(2450))
+        try await until("建立移焦起点") { session.cinemaFocus.currentPosition == 2450 }
+        mock.holdCinemaFocus = true
+        session.enqueue(.focusRack(.b))
+        try await until("向 B 移焦命令在途") { mock.heldCinemaFocus != nil }
+        let start = mock.calls.count
+
+        session.enqueue(.focusClearBookmark(.b))
+        XCTAssertNil(session.cinemaFocus.bookmarks[.b])
+        XCTAssertEqual(session.cinemaFocus.visibleBookmarkSlots, [.a, .b])
+        XCTAssertFalse(session.cinemaFocus.isRacking)
+        XCTAssertEqual(mock.calls.count, start)
+        mock.releaseCinemaFocus()
+        let stop = try GH7ControlCommandBuilder.focus(.stop)
+        try await until("物理回调后急停") { mock.calls.dropFirst(start).contains { $0.request == stop } }
+        XCTAssertEqual(mock.calls[start].request, stop)
+        XCTAssertEqual(mock.maximumOutstanding, 1)
+
+        session.enqueue(.focusScrubPosition(1720))
+        try await until("重新定位") { session.cinemaFocus.currentPosition == 1720 }
+        session.enqueue(.focusSetBookmark(.b))
+        XCTAssertEqual(session.cinemaFocus.bookmarks[.b], 1720)
+        session.disconnect()
+        try await until("会话安全关闭") { session.canExit }
+    }
+
     func testFocusPreferencesLoadAndSaveWithoutOpeningTransportAndSurviveReset() async throws {
         let suite = "GH7CinemaFocusSessionTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

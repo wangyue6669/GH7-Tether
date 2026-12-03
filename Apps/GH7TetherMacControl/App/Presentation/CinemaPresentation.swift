@@ -436,6 +436,23 @@ struct CinemaRecordingSelection: Equatable {
     }
 }
 
+struct CinemaFocusBookmarkControls {
+    let slot: GH7FocusBookmarkSlot
+    let focus: GH7CinemaFocusState
+
+    var stored: Bool { focus.bookmarks[slot] != nil }
+    var active: Bool {
+        if let target = focus.rackTargetSlot { return target == slot }
+        return focus.bookmarks[slot].map { $0 == focus.currentPosition } ?? false
+    }
+    var primaryAction: GH7ControlAction { stored ? .focusRack(slot) : .focusSetBookmark(slot) }
+    var overwriteAction: GH7ControlAction { .focusSetBookmark(slot) }
+    var clearAction: GH7ControlAction { .focusClearBookmark(slot) }
+    func showsDelete(hovered: Bool) -> Bool { stored && hovered }
+
+    static var farFocus: GH7ControlAction { .focusScrubPosition(GH7FocusEncoderScale.travel.upperBound) }
+}
+
 struct CinemaFocusShortcutPolicy {
     enum EscapeAction: Equatable { case stopRack, closeAI }
 

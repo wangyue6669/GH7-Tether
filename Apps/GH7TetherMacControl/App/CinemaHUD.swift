@@ -28,8 +28,9 @@ struct CinemaHUD: View {
                         cameraIcon
                         cameraModelBadge
                     }
-                    GH7WorkflowReadout(title: "镜头", value: control.workflow?.focalLengthMm.flatMap { $0 > 0 ? "\($0)mm" : nil } ?? "--mm",
-                        badge: control.workflow?.exTeleEnabled == true ? "1.4×" : nil, compact: compact) { togglePanel(.workflow(.lens)) }
+                    GH7WorkflowReadout(title: "镜头",
+                        value: control.workflow?.focalLengthMm.flatMap { $0 > 0 ? "\($0)mm" : nil } ?? "--mm",
+                        compact: compact)
                     recordingFormatButton(label: "拍摄帧率 \(control.shootingFPSLabel)") {
                         readout("帧率", value: control.shootingFPSLabel, active: state.panel == .recordingFormat)
                     }
@@ -40,9 +41,13 @@ struct CinemaHUD: View {
                 HStack(spacing: compact ? 6 : 11) {
                     parameter(.iso)
                     parameter(.whiteBalance)
-                    GH7WorkflowReadout(title: "色调",
-                        value: control.workflow?.value(.wbGM).map(GH7WorkflowParameter.wbGM.label) ?? "—",
-                        badge: nil, compact: compact) { togglePanel(.workflow(.tint)) }
+                    Button { togglePanel(.workflow(.tint)) } label: {
+                        GH7WorkflowReadout(title: "色调",
+                            value: control.workflow?.value(.wbGM).map(GH7WorkflowParameter.wbGM.label) ?? "—",
+                            compact: compact)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                     HStack(spacing: 6) {
                         GH7LUTBadge(workflow: control.workflow, restored: restoredLUT) { togglePanel(.workflow(.lut)) }
                         recordingChips
@@ -71,7 +76,7 @@ struct CinemaHUD: View {
                 }
                 .frame(width: 36, height: 28)
                 .stageHeroAnchor(CinemaConnectionHero.cameraGlyph.rawValue, in: cameraHero)
-                Circle().fill(control.streaming ? CinemaColor.green : CinemaColor.muted)
+                Circle().fill(control.streaming ? CinemaColor.cinemaBlue : CinemaColor.muted)
                     .frame(width: 5, height: 5).padding(.top, 1)
             }
             .frame(width: 44, height: 40)
