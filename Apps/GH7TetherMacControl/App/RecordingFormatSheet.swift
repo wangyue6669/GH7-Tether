@@ -2,6 +2,7 @@ import GH7MacControlKit
 import SwiftUI
 
 struct RecordingFormatSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let control: ControlDisplay
     let chooseContainer: (UInt16) -> Void
     let chooseQuality: (UInt16) -> Void
@@ -32,6 +33,11 @@ struct RecordingFormatSheet: View {
     private var scope: CatalogScope {
         CatalogScope(format: control.recordingCatalog?.currentFormatCode,
                      entries: control.recordingCatalog?.entries.map(\.id) ?? [])
+    }
+
+    private var formatMotion: Animation { reduceMotion ? CinemaMotion.fade : CinemaMotion.hud }
+    private var statusTransition: AnyTransition {
+        reduceMotion ? .opacity : .offset(y: -5).combined(with: .opacity)
     }
 
     private var writesEnabled: Bool { control.canChangeRecordingFormat && !control.switchingRecordingFormat }
@@ -85,6 +91,12 @@ struct RecordingFormatSheet: View {
         .shadow(color: .black.opacity(0.7), radius: 24, y: 16)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recording-format-sheet")
+        .animation(formatMotion, value: scope)
+        .animation(formatMotion, value: selection)
+        .animation(formatMotion, value: control.recordingCatalog?.currentQualityID)
+        .animation(formatMotion, value: control.recordingFilter?.currentFrameRateRaw)
+        .animation(formatMotion, value: control.switchingRecordingFormat)
+        .animation(formatMotion, value: control.recordingFormatNotice)
         .onChange(of: scope, initial: true) { previous, current in
             if let catalog = control.recordingCatalog {
                 selection.sync(with: catalog, reset: previous.format != current.format)
@@ -116,6 +128,7 @@ struct RecordingFormatSheet: View {
                         .foregroundStyle(CinemaColor.muted)
                 }
                 .fixedSize()
+                .transition(statusTransition)
             }
             Button(action: dismiss) {
                 Text("完成")
@@ -230,6 +243,7 @@ struct RecordingFormatSheet: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(CinemaColor.batteryAmber)
                 .fixedSize(horizontal: false, vertical: true)
+                .transition(statusTransition)
         }
     }
 
@@ -442,6 +456,7 @@ struct RecordingFormatSheet: View {
                 .foregroundStyle(CinemaColor.ink)
             Spacer()
             Text(footerStatus)
+                .contentTransition(.opacity)
                 .font(.system(size: 11))
                 .foregroundStyle(CinemaColor.muted)
         }

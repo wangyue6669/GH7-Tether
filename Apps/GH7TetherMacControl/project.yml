@@ -16,8 +16,6 @@ targets:
         buildPhase: sources
       - path: ../GH7TetherMobile/GH7TetherMobile/Wireless/CinemaOpticalReveal.metal
         buildPhase: sources
-      - path: ../GH7TetherMobile/GH7TetherMobile/UI/GH7FlowPlaybackView.swift
-        buildPhase: sources
       - path: Config/AppIcon.icns
         buildPhase: resources
       - path: App
@@ -69,11 +67,17 @@ targets:
     info:
       path: Config/Info.plist
       properties:
-        CFBundleDisplayName: GH7 Tether Mac Control
+        CFBundleDisplayName: LUMIX Control
         CFBundleIconFile: AppIcon
         CFBundleShortVersionString: '0.1.0'
         CFBundleVersion: '1'
         NSHighResolutionCapable: true
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            '127.0.0.1':
+              NSExceptionAllowsInsecureHTTPLoads: true
+            '::1':
+              NSExceptionAllowsInsecureHTTPLoads: true
         NSLocalNetworkUsageDescription: 用于自动发现同一局域网内的 GH7 Tether 设备并传输无线监看画面与遥控指令。
         NSBonjourServices:
           - _gh7tether._tcp

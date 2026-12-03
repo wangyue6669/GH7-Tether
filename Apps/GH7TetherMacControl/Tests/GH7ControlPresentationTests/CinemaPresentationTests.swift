@@ -50,6 +50,15 @@ final class CinemaPresentationTests: XCTestCase {
         XCTAssertEqual(CinemaGuide.off.next.next.next.next, .off)
     }
 
+    func testGuidesAndPeakingAnchorToTheirRailButtons() {
+        XCTAssertEqual(CinemaPanel.workflow(.guides).railAnchor, .guides)
+        XCTAssertEqual(CinemaPanel.peaking.railAnchor, .peaking)
+        XCTAssertTrue(CinemaRailPanelAnchor.guides.alignsTop)
+        XCTAssertFalse(CinemaRailPanelAnchor.peaking.alignsTop)
+        XCTAssertNil(CinemaPanel.dial(.iso).railAnchor)
+        XCTAssertNil(CinemaPanel.workflow(.body).railAnchor)
+    }
+
     func testShortcutStateKeepsOnlyOnePanelOpen() {
         var state = CinemaInteraction()
         state.toggle(.dial(.iso))
@@ -59,7 +68,7 @@ final class CinemaPresentationTests: XCTestCase {
         XCTAssertTrue(state.apply(.escape))
         XCTAssertNil(state.panel)
         XCTAssertFalse(state.apply(.escape))
-        state.toggle(.diagnostics)
+        state.toggle(.peaking)
         XCTAssertTrue(state.apply(.clean))
         XCTAssertTrue(state.clean)
         XCTAssertNil(state.panel)
@@ -78,14 +87,14 @@ final class CinemaPresentationTests: XCTestCase {
         XCTAssertNil(CinemaShortcut(characters: "h", shift: false, usesSystemModifier: true))
     }
 
-    func testDisconnectClearsControlPanelButPreservesDiagnostics() {
+    func testDisconnectClearsActiveControlPanel() {
         var state = CinemaInteraction()
         state.toggle(.focus)
         state.disconnect()
         XCTAssertNil(state.panel)
-        state.toggle(.diagnostics)
+        state.toggle(.peaking)
         state.disconnect()
-        XCTAssertEqual(state.panel, .diagnostics)
+        XCTAssertNil(state.panel)
     }
 }
 
@@ -121,5 +130,16 @@ final class CinemaWorkspaceTests: XCTestCase {
         XCTAssertEqual(CinemaReadout.shootingTimecode(elapsed: 1.5, fpsLabel: "24"), "00:00:01:12")
         XCTAssertEqual(CinemaReadout.shootingTimecode(elapsed: 1.5, fpsLabel: "60"), "00:00:01:30")
         XCTAssertEqual(CinemaReadout.shootingTimecode(elapsed: .nan, fpsLabel: nil), "00:00:00:00")
+    }
+}
+
+final class CinemaCardPaginationTests: XCTestCase {
+    func testOnlyUnfilteredLibraryChainsAutomaticallyAsNewPagesArrive() {
+        for count in [0, 25, 50, 100] {
+            XCTAssertEqual(CinemaCardPagination.automaticTrigger(filter: .all, objectCount: count), count)
+            for filter in GH7CardMediaFilter.allCases where filter != .all {
+                XCTAssertNil(CinemaCardPagination.automaticTrigger(filter: filter, objectCount: count))
+            }
+        }
     }
 }

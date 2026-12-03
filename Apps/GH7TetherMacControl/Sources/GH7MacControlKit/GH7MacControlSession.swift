@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import CoreGraphics
 import Foundation
@@ -22,6 +23,14 @@ public enum GH7ControlAction: Sendable {
     case opticalMagnifyEnd
     case workflow(GH7WorkflowAction)
     case focus(FocusDrive)
+    case focusScrubPosition(Int32)
+    case focusRack(GH7FocusBookmarkSlot)
+    case focusSetRackMode(GH7FocusRackMode)
+    case focusSetRackDrawerExpanded(Bool)
+    case focusCancelRack
+    case focusSetBookmark(GH7FocusBookmarkSlot)
+    case focusAddBookmarkSlot
+    case focusRemoveLastBookmarkSlot
     case stopFocus
     case capturePhoto
     case record(Bool)
@@ -211,6 +220,9 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
     @Published public private(set) var cardProgress: GH7CardDownloadProgress?
     @Published public private(set) var cachedCardFiles: [UInt32: URL] = [:]
     @Published public private(set) var cardError: String?
+    @Published public private(set) var cardMediaError: String?
+    @Published public private(set) var cardPreviewImage: (handle: UInt32, image: CGImage, isEmbeddedPreview: Bool)?
+    @Published public private(set) var cardPreviewLoading = false
     public var cardBrowseActive: Bool { cardBrowsePhase == .reading }
 
     private enum CardWork {
@@ -221,6 +233,20 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
     private var cardRequested = false
     private var cardWork: CardWork?
     private var cardRevision = UUID()
+    private var cardMediaRevision = UUID()
+    private var cardPreviewTask: Task<Void, Never>?
+    private var cardPreviewID = UUID()
+    private weak var cardAssetLoader: GH7CardAVAssetLoader?
+
+    private struct CardPartialRead {
+        let id: UUID
+        let revision: UUID
+        let mediaRevision: UUID
+        let command: GH7CardCommand
+        let length: Int
+        let continuation: CheckedContinuation<Data, Error>
+    }
+    private var cardPartialReads: [CardPartialRead] = []
     private var queuedCardDownload: (handle: UInt32, id: UUID)?
     private var cardDownloadID: UUID?
     private var cardHandles: [UInt32] = []
@@ -237,9 +263,140 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
 
     @Published public private(set) var workflowSnapshot: GH7WorkflowSnapshot?
     private var workflow = GH7CameraWorkflow()
+    private let cinemaFocusPreferences: GH7CinemaFocusPreferences
+    private var cinemaFocusScheduler: GH7CinemaFocusScheduler
+    private var cinemaMotorStopPending = false
+    private var cinemaFocusInFlight = false
+    private var focusMotionRevision = 0
+    @Published public private(set) var cinemaFocus = GH7CinemaFocusState()
+
+    private func publishCinemaFocus() {
+        if cinemaFocus != cinemaFocusScheduler.state { cinemaFocus = cinemaFocusScheduler.state }
+    }
+
+    private static let cinemaFocusMFNotice = "请将机身对焦拨杆拨至 MF 档后再使用电子跟焦。"
+
+    public var cinemaFocusReady: Bool {
+        phase == .streaming && !stopRequested && !disconnectAfterOpticalEnd &&
+            !menuIsOpen && !cardRequested && cardBrowsePhase == .idle &&
+            !flowPlayback.isEngaged && !switchingQuality && !switchingRecordingFormat
+    }
+
+    private func cancelCinemaFocus(invalidate: Bool = false) {
+        let wasMoving = cinemaFocusScheduler.cancelActiveMotion()
+        if wasMoving || cinemaFocusInFlight {
+            cinemaMotorStopPending = true
+            focusMotionRevision += 1
+        }
+        if invalidate || cinemaFocusInFlight { cinemaFocusScheduler.invalidatePosition() }
+        if wasMoving { record("取消电子移焦") }
+        publishCinemaFocus()
+    }
+
+    /// Coalesce UI intent without issuing PTP outside the existing session worker.
+    private func routeCinemaFocus(_ action: GH7ControlAction, wireless: Bool) -> Bool {
+        switch action {
+        case .stopFocus, .focus(.stop):
+            cancelCinemaFocus()
+            return cinemaMotorStopPending
+        case .focus, .afOneshot, .touchAF, .opticalMagnifyEnd, .menu(true),
+             .workflow(.set(.focusMode, _)), .workflow(.set(.afMF, _)):
+            cancelCinemaFocus()
+            return false
+        case .focusCancelRack:
+            if !wireless { cancelCinemaFocus() }
+            return true
+        case .focusSetRackMode(let mode):
+            guard !wireless, GH7FocusRackMode.presets.contains(mode), mode != cinemaFocus.rackMode else { return true }
+            if cinemaFocus.isRacking { cancelCinemaFocus() }
+            cinemaFocusScheduler.setRackMode(mode)
+            cinemaFocusPreferences.rackMode = mode
+        case .focusSetRackDrawerExpanded(let expanded):
+            guard !wireless, expanded != cinemaFocus.rackDrawerExpanded else { return true }
+            cinemaFocusScheduler.setRackDrawerExpanded(expanded)
+            cinemaFocusPreferences.rackDrawerExpanded = expanded
+        case .focusAddBookmarkSlot:
+            guard !wireless else { return true }
+            cinemaFocusScheduler.addBookmarkSlot()
+        case .focusRemoveLastBookmarkSlot:
+            guard !wireless, cinemaFocus.canRemoveLastBookmarkSlot,
+                  let removed = cinemaFocus.visibleBookmarkSlots.last else { return true }
+            if cinemaFocus.rackTargetSlot == removed { cancelCinemaFocus() }
+            cinemaFocusScheduler.removeLastBookmarkSlot()
+        case .focusSetBookmark, .focusScrubPosition, .focusRack:
+            guard !wireless, cinemaFocusReady else { return true }
+            guard cinemaFocus.isManualFocusMode else {
+                cancelCinemaFocus()
+                lastError = Self.cinemaFocusMFNotice
+                return true
+            }
+            switch action {
+            case .focusSetBookmark(let slot): cinemaFocusScheduler.setBookmark(slot)
+            case .focusScrubPosition(let position):
+                guard GH7FocusEncoderScale.travel.contains(position) else { return true }
+                if cinemaFocus.isRacking { cancelCinemaFocus() }
+                cinemaFocusScheduler.scheduleScrub(to: position, at: now())
+            case .focusRack(let slot):
+                guard cinemaFocus.bookmarks[slot] != nil else { return true }
+                if cinemaFocus.isRacking || cinemaFocusInFlight { cancelCinemaFocus() }
+                cinemaFocusScheduler.startRack(to: slot, at: now())
+                if cinemaFocusScheduler.state.activeRack != nil { record("开始定时移焦") }
+            default: break
+            }
+        default:
+            return false
+        }
+        publishCinemaFocus()
+        return true
+    }
+
+    private func sendCinemaFocus(_ command: GH7CinemaFocusScheduler.Command) async throws -> Bool {
+        let revision = focusMotionRevision
+        cinemaFocusInFlight = true
+        defer { cinemaFocusInFlight = false }
+        if focusDriving { try await stopFocusDrive() }
+        guard revision == focusMotionRevision, !cinemaMotorStopPending, cinemaFocusReady,
+              cinemaFocus.isManualFocusMode else { return false }
+        let recipe = try GH7ControlCommandBuilder.focusEncoderPosition(command.target, speed: command.speed)
+        do {
+            _ = try await exchange(recipe, routine: true)
+            guard revision == focusMotionRevision, !stopRequested, !disconnectAfterOpticalEnd,
+                  !cinemaMotorStopPending, cinemaFocus.isManualFocusMode else { return false }
+            cinemaFocusScheduler.confirm(command.target)
+            publishCinemaFocus()
+            return true
+        } catch GH7CameraError.responseCode(let code) where transport?.canContinueAfterRejection == true {
+            guard revision == focusMotionRevision else { return false }
+            cancelCinemaFocus(invalidate: code == 0x201d)
+            if !stopRequested {
+                lastError = code == 0x201d ? Self.cinemaFocusMFNotice
+                    : GH7UserNotice.rejected(code)
+            }
+            return false
+        }
+    }
+
+    private func stopCinemaMotorIfNeeded(cleanup: Bool = false) async throws {
+        guard cinemaMotorStopPending else { return }
+        do {
+            _ = try await exchange(GH7ControlCommandBuilder.focus(.stop), cleanup: cleanup, routine: true)
+            cinemaMotorStopPending = false
+            focusDriving = false
+            record("伺服移焦马达停止")
+        } catch GH7CameraError.responseCode(let code) where transport?.canContinueAfterRejection == true {
+            cinemaMotorStopPending = false
+            cancelCinemaFocus(invalidate: true)
+            lastError = code == 0x201d ? Self.cinemaFocusMFNotice
+                : GH7UserNotice.rejected(code)
+        }
+    }
 
     private func publishWorkflow() {
         if workflowSnapshot != workflow.state { workflowSnapshot = workflow.state }
+        let manual = workflow.state.value(.focusMode) == 3
+        if cinemaFocus.isManualFocusMode && !manual { cancelCinemaFocus(invalidate: true) }
+        cinemaFocusScheduler.setManualFocusMode(manual)
+        publishCinemaFocus()
     }
 
     @Published public private(set) var opticalFocus: GH7OpticalFocusState?
@@ -260,6 +417,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
 
     public func beginFlowPlayback(_ clip: GH7FlowClipRecord) {
         guard canStartFlowPlayback else { return }
+        cancelCinemaFocus()
         flowPlayback.open(clip)
     }
 
@@ -295,6 +453,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
     private struct QueuedAction {
         let action: GH7ControlAction
         let wireless: Bool
+        var aiWrite: AIWrite?
 
         func isAllowed(menuIsOpen: Bool) -> Bool {
             guard wireless else { return true }
@@ -307,7 +466,19 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         }
     }
 
+    private struct AIWrite {
+        let id: UUID
+        let expected: UInt32
+        let continuation: CheckedContinuation<Void, Error>
+    }
+
     private var actions: [QueuedAction] = []
+
+    private func clearQueuedActions() {
+        let dropped = actions
+        actions.removeAll()
+        for queued in dropped { queued.aiWrite?.continuation.resume(throwing: GH7AIError.unavailable) }
+    }
     private var nextTID: UInt32 = 1
     private var vendorSessionAttempted = false
     private var pendingTouchRelease: GH7TouchPoint?
@@ -343,14 +514,19 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                  .appendingPathComponent("GH7CardMedia", isDirectory: true)
          },
          flowPlayback: GH7FlowPlayback? = nil,
+         cinemaFocusPreferences: GH7CinemaFocusPreferences = .init(),
          now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
          sleep: @escaping @MainActor (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
         self.makeTransport = makeTransport
         self.logRoot = logRoot
         self.cardCacheRoot = cardCacheRoot
         self.flowPlayback = flowPlayback ?? GH7FlowPlayback()
+        self.cinemaFocusPreferences = cinemaFocusPreferences
+        cinemaFocusScheduler = GH7CinemaFocusScheduler(rackMode: cinemaFocusPreferences.rackMode,
+                                                       rackDrawerExpanded: cinemaFocusPreferences.rackDrawerExpanded)
         self.now = now
         self.sleep = sleep
+        cinemaFocus = cinemaFocusScheduler.state
     }
 
     public static var offlineCounters: (transportInstances: Int, hardwareRequests: Int) {
@@ -379,7 +555,49 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         enqueue(action, wireless: true)
     }
 
+    public var aiParameterWritesAvailable: Bool {
+        phase == .streaming && !stopRequested && !disconnectAfterOpticalEnd && !menuIsOpen &&
+            !flowPlayback.isEngaged && !opticalMagnifyActive && !switchingQuality && !switchingRecordingFormat &&
+            !recordingPlaybackActive && !cardRequested && cardBrowsePhase == .idle
+    }
+
+    public func aiChoices(for parameter: GH7AIParameter) -> [UInt32] {
+        guard aiParameterWritesAvailable, let camera = parameter.cameraParameter,
+              let current = parameters[camera], let values = capabilities[camera]?.choices, values.contains(current)
+            else { return [] }
+        if camera == .shutterAngle && !videoShutterMode { return [] }
+        if camera == .shutterSpeed && videoShutterMode { return [] }
+        if camera == .colorTemperature && parameters[.whiteBalance].map({ (0x8010...0x8013).contains($0) }) != true {
+            return []
+        }
+        return values
+    }
+
+    public func writeAIParameter(_ parameter: GH7AIParameter, expected: UInt32, value: UInt32) async throws {
+        guard aiParameterWritesAvailable, let cameraParameter = parameter.cameraParameter, actions.count < 32 else {
+            throw GH7AIError.unavailable
+        }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await withCheckedThrowingContinuation { continuation in
+                actions.append(QueuedAction(action: .write(cameraParameter, value), wireless: false,
+                    aiWrite: AIWrite(id: id, expected: expected, continuation: continuation)))
+            }
+            try Task.checkCancellation()
+        } onCancel: {
+            Task { @MainActor in self.cancelQueuedAIWrite(id) }
+        }
+    }
+
+    private func cancelQueuedAIWrite(_ id: UUID) {
+        // A submitted PTP exchange still drains and updates the camera readback.
+        guard let index = actions.firstIndex(where: { $0.aiWrite?.id == id }) else { return }
+        actions.remove(at: index).aiWrite?.continuation.resume(throwing: CancellationError())
+    }
+
     private func enqueue(_ action: GH7ControlAction, wireless: Bool) {
+        if routeCinemaFocus(action, wireless: wireless) { return }
         guard phase == .streaming, !stopRequested, !disconnectAfterOpticalEnd, !flowPlayback.isEngaged,
               !switchingQuality, !switchingRecordingFormat, !cardRequested, cardBrowsePhase == .idle else { return }
         if case let .opticalMagnifyMove(x, y) = action {
@@ -410,17 +628,19 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             }
             actions.insert(queued, at: 0)
         } else if case let .write(parameter, _) = action,
-                  let tail = actions.indices.last, actions[tail].wireless == wireless,
+                  let tail = actions.indices.last, actions[tail].wireless == wireless, actions[tail].aiWrite == nil,
                   case let .write(queuedParameter, _) = actions[tail].action, parameter == queuedParameter {
             actions[tail] = queued
         } else if actions.count < 32 {
             actions.append(queued)
         } else {
-            lastError = "控制队列已满，请等待当前操作处理完成。"
+            lastError = "相机正忙，请稍后再试。"
         }
     }
 
     public func disconnect(then completion: ((Bool) -> Void)? = nil) {
+        lastError = nil
+        cancelCinemaFocus(invalidate: true)
         discardFlowLibrary()
         if canExit {
             if transport != nil {
@@ -434,7 +654,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         }
         if let completion { disconnectCallbacks.append(completion) }
         if phase == .streaming && (opticalMagnifyActive || opticalStartInFlight || workflow.whiteBalanceInFlight) {
-            actions.removeAll()
+            clearQueuedActions()
             opticalMoves = GH7OpticalMoveThrottle()
             disconnectAfterOpticalEnd = true
             return
@@ -442,7 +662,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         stopRequested = true
         exitCardBrowse()
         phase = .disconnecting
-        actions.removeAll()
+        clearQueuedActions()
         if worker == nil { worker = Task { await shutdown() } }
     }
 
@@ -481,7 +701,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 let wait = nextPreviewAt - now()
                 if wait > 0 { try await sleep(wait) }
             }
-            guard frame != nil else { throw GH7CameraError.unverified("未取得可解码的首帧。") }
+            guard frame != nil else { throw GH7CameraError.unverified(GH7UserNotice.missingPreview) }
             try await refreshParameters(paced: usbMode == .flow)
             try checkStop()
             phase = .streaming
@@ -489,8 +709,11 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             try await runPreviewLoop()
         } catch is CancellationError {
             // A cooperative disconnect leaves the physical request with its owner.
+        } catch GH7CameraError.disconnected where phase == .streaming && transport?.isFullyClosed == true {
+            lastError = nil
+            record("相机已拔出")
         } catch {
-            lastError = error.localizedDescription
+            if !stopRequested { lastError = GH7UserNotice.camera(error, fallback: GH7UserNotice.disconnected) }
             record("会话错误", error: error.localizedDescription)
         }
         await shutdown()
@@ -500,7 +723,9 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
 
     private func runPreviewLoop() async throws {
         var lastStatusAt = now()
+        var focusCommandsSincePreview = 0
         while !stopRequested {
+            try await stopCinemaMotorIfNeeded()
             if disconnectAfterOpticalEnd {
                 // END is a normal serial PTP operation. Close only after it has been attempted.
                 do { try await finishOpticalMagnification() }
@@ -552,12 +777,16 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 performingControlAction = true
                 defer { performingControlAction = false }
                 do {
-                    try await perform(action)
+                    if let write = queued.aiWrite, case let .write(parameter, value) = action {
+                        try await performAIWrite(write, cameraParameter: parameter, value: value)
+                    } else {
+                        try await perform(action)
+                    }
                 } catch GH7CameraError.responseCode(let code) {
                     guard transport?.canContinueAfterRejection == true else { throw GH7CameraError.responseCode(code) }
                     try await recoverRejectedAction(action, code: code)
                     if !stopRequested {
-                        lastError = String(format: "相机拒绝了当前操作（响应码 0x%04X），当前连接与取景保持正常。", code)
+                        lastError = GH7UserNotice.rejected(code)
                     }
                 }
                 continue
@@ -566,7 +795,36 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 try await readNextFlowClip()
                 continue
             }
-            let time = now()
+            var time = now()
+            if time >= nextPreviewAt {
+                let shown = try await pullPreview()
+                focusCommandsSincePreview = 0
+                if shown, !canChangeRecordingFormat { idleSync.invalidateBatch() }
+                if stopRequested || cinemaMotorStopPending || flowPlayback.isEngaged || cardRequested ||
+                    disconnectAfterOpticalEnd || !actions.isEmpty { continue }
+                time = now()
+            }
+            // Preview always takes an overdue slot. If it consumed the entire gap,
+            // only the existing overdue body/battery maintenance can run here.
+            let maySendFocus = time < nextPreviewAt && cinemaFocusReady &&
+                cinemaFocus.isManualFocusMode && focusCommandsSincePreview < 2
+            if cinemaFocusScheduler.advanceCompletion(at: time) {
+                publishCinemaFocus()
+                record("电子跟焦位置同步完成")
+            }
+            let rackTarget = cinemaFocus.activeRack?.target
+            if maySendFocus, let command = cinemaFocusScheduler.nextCommand(at: time) {
+                idleSync.invalidateBatch()
+                let startingSync = cinemaFocus.positionSync == nil && cinemaFocusScheduler.state.positionSync != nil
+                if startingSync { record("开始同步电子跟焦位置") }
+                publishCinemaFocus()
+                focusCommandsSincePreview += 1
+                let success = try await sendCinemaFocus(command)
+                if success, let rackTarget, command.target == rackTarget,
+                   !cinemaFocus.isRacking,
+                   !cinemaMotorStopPending { record("电子移焦完成") }
+                continue
+            }
             let statusInterval = recordingStartedAt != nil || time < focusStatusUntil ? 1.0 : 2.0
             let previewSlack = nextPreviewAt - time
             let statusAge = time - lastStatusAt
@@ -589,9 +847,6 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                         (previewSlack >= 0.007 || time - lastBatteryPollAt >= 10.12) {
                 let percent = try await readBattery(routine: true)
                 if bodyState.batteryPercent != percent { bodyState.batteryPercent = percent }
-            } else if time >= nextPreviewAt {
-                let shown = try await pullPreview()
-                if shown, !canChangeRecordingFormat { idleSync.invalidateBatch() }
             } else if !menuIsOpen && nextPreviewAt - time >= 0.004,
                       let recipe = workflow.nextPoll(at: time) {
                 try await workflow.poll(recipe, video: videoShutterMode) { command in
@@ -602,7 +857,10 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                                                    previewSlack: nextPreviewAt - time) {
                 try await runIdleRecordingSyncStep(step)
             } else {
-                try await sleep(min(0.008, nextPreviewAt - time))
+                let nextFocus = maySendFocus ? cinemaFocusScheduler.nextWakeup(at: time) : nil
+                let wait = min(nextFocus == nil ? 0.008 : 0.004, nextPreviewAt - time,
+                               (nextFocus ?? .infinity) - time)
+                if wait > 0 { try await sleep(wait) }
             }
         }
     }
@@ -614,7 +872,8 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             return false
         }
         guard !cardRequested else { return true }
-        actions.removeAll()
+        cancelCinemaFocus()
+        clearQueuedActions()
         cardRequested = true
         cardObjects = []
         cardError = nil
@@ -626,6 +885,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
     public func exitCardBrowse() {
         cardRequested = false
         cardRevision = UUID()
+        cancelCardMedia()
         cancelCardDownload()
         cardWork = nil
         cardLoading = false
@@ -635,6 +895,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         guard cardRequested, cardBrowseActive, cardStorages.contains(storage), storage != selectedCardStorage else { return }
         cancelCardDownload()
         cardRevision = UUID()
+        cancelCardMedia()
         cardLoading = true
         cardError = nil
         cardObjects = []
@@ -668,6 +929,168 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         queuedCardDownload = nil
     }
 
+    public func readCardPartial(handle: UInt32, offset: UInt64, length: Int) async throws -> Data {
+        try await readCardPartial(handle: handle, offset: offset, length: length, mediaRevision: cardMediaRevision)
+    }
+
+    private func readCardPartial(handle: UInt32, offset: UInt64, length: Int, mediaRevision: UUID) async throws -> Data {
+        try checkCardWork(cardRevision)
+        guard mediaRevision == cardMediaRevision else { throw CancellationError() }
+        guard offset <= UInt64(UInt32.max) else { throw GH7CardStreamingError.offsetTooLarge }
+        guard length >= 0, let object = cardObjects.first(where: { $0.handle == handle }) else {
+            throw GH7CardStreamingError.invalidRange
+        }
+        let limit = min(object.byteCount ?? .max, UInt64(UInt32.max) + 1)
+        guard offset <= limit else { throw GH7CardStreamingError.invalidRange }
+        let count = Int(min(UInt64(length), 1_048_576, limit - offset))
+        guard count > 0 else { return Data() }
+
+        let revision = cardRevision
+        let id = UUID()
+        let data = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                cardPartialReads.append(CardPartialRead(id: id, revision: revision, mediaRevision: mediaRevision,
+                    command: .block(handle, offset, UInt32(count), wide: false), length: count, continuation: continuation))
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.finishCardPartial(id, with: .failure(CancellationError())) }
+        }
+        try checkCardWork(revision)
+        guard mediaRevision == cardMediaRevision else { throw CancellationError() }
+        return data
+    }
+
+    public func cancelCardMedia() {
+        cardMediaRevision = UUID()
+        cardAssetLoader?.cancel()
+        cardAssetLoader = nil
+        cancelCardPreview()
+        let cancelled = cardPartialReads
+        cardPartialReads.removeAll()
+        for read in cancelled { read.continuation.resume(throwing: CancellationError()) }
+    }
+
+    public func makeCardStreamingAsset(for object: GH7CardMediaObject) -> (asset: AVURLAsset, loader: GH7CardAVAssetLoader)? {
+        cancelCardMedia()
+        guard cardRequested, cardBrowseActive, !stopRequested, object.kind == .movie,
+              let listed = cardObjects.first(where: { $0.handle == object.handle }) else { return nil }
+        let revision = cardMediaRevision
+        do {
+            let loader = try GH7CardAVAssetLoader(object: listed) { [weak self] handle, offset, length in
+                guard let self else { throw CancellationError() }
+                return try await self.readCardPartial(handle: handle, offset: offset, length: length, mediaRevision: revision)
+            }
+            cardAssetLoader = loader
+            return (loader.makeAsset(), loader)
+        } catch {
+            cardMediaError = GH7UserNotice.camera(error, fallback: "无法预览素材，可尝试导出原片。")
+            return nil
+        }
+    }
+
+    public func loadCardPreview(handle: UInt32) {
+        cancelCardMedia()
+        guard cardRequested, cardBrowseActive, !stopRequested,
+              let object = cardObjects.first(where: { $0.handle == handle && ($0.kind == .raw || $0.kind == .jpeg) }) else { return }
+        cardPreviewLoading = true
+        let id = cardPreviewID
+        let revision = cardMediaRevision
+        cardPreviewTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if cardPreviewID == id {
+                    cardPreviewTask = nil
+                    cardPreviewLoading = false
+                }
+            }
+            do {
+                let image = try await previewImage(for: object, mediaRevision: revision)
+                try Task.checkCancellation()
+                guard cardPreviewID == id, cardMediaRevision == revision else { return }
+                cardPreviewImage = (handle, image, object.kind == .raw)
+            } catch is CancellationError {
+                // The owner has switched media or stopped browsing.
+            } catch {
+                if cardPreviewID == id, !Task.isCancelled { cardMediaError = GH7UserNotice.camera(error, fallback: "无法预览素材，可尝试导出原片。") }
+            }
+        }
+    }
+
+    public func cancelCardPreview() {
+        cardPreviewID = UUID()
+        cardPreviewTask?.cancel()
+        cardPreviewTask = nil
+        cardPreviewLoading = false
+        cardPreviewImage = nil
+        cardMediaError = nil
+    }
+
+    private func previewImage(for object: GH7CardMediaObject, mediaRevision: UUID) async throws -> CGImage {
+        let blockSize = GH7CardPartialChunkCache.blockBytes
+        var bytes = Data()
+        func readThrough(_ limit: Int) async throws {
+            while bytes.count < limit {
+                try Task.checkCancellation()
+                let part = try await readCardPartial(handle: object.handle, offset: UInt64(bytes.count),
+                                                     length: min(blockSize, limit - bytes.count), mediaRevision: mediaRevision)
+                guard !part.isEmpty else { throw GH7CardStreamingError.incompleteBlock }
+                bytes.append(part)
+            }
+        }
+
+        if object.kind == .raw {
+            for blocks in [4, 8] {
+                let limit = Int(min(object.byteCount ?? .max, UInt64(blocks * blockSize)))
+                guard bytes.count < limit else { break }
+                try await readThrough(limit)
+                let snapshot = bytes
+                let image = await Task.detached(priority: .userInitiated) {
+                    GH7CardPreviewExtractor.embeddedPreview(in: snapshot)
+                }.value
+                try Task.checkCancellation()
+                if let image { return image }
+            }
+            throw GH7CardStreamingError.noEmbeddedPreview
+        }
+
+        guard let size = object.byteCount, size > 0 else { throw GH7CardStreamingError.unavailableSize }
+        guard size <= 128 * 1_024 * 1_024 else { throw GH7CardStreamingError.imageTooLarge }
+        try await readThrough(Int(size))
+        let snapshot = bytes
+        let image = await Task.detached(priority: .userInitiated) {
+            GH7CardPreviewExtractor.jpegImage(from: snapshot)
+        }.value
+        guard let image else { throw GH7CardStreamingError.undecodableImage }
+        return image
+    }
+
+    private func finishCardPartial(_ id: UUID, with result: Result<Data, Error>) {
+        guard let index = cardPartialReads.firstIndex(where: { $0.id == id }) else { return }
+        cardPartialReads.remove(at: index).continuation.resume(with: result)
+    }
+
+    // The session worker owns the physical callback even if the waiting request is already cancelled.
+    private func serviceCardPartial() async throws {
+        guard let read = cardPartialReads.first else { return }
+        do {
+            try checkCardWork(read.revision)
+            guard read.mediaRevision == cardMediaRevision else { throw CancellationError() }
+            let reply = try await exchange(read.command.recipe, routine: true, permitSubmission: {
+                self.cardPartialReads.contains { $0.id == read.id }
+            })
+            try checkCardWork(read.revision)
+            guard reply.data.count <= read.length else { throw GH7CardStreamingError.invalidRange }
+            finishCardPartial(read.id, with: .success(reply.data))
+        } catch {
+            finishCardPartial(read.id, with: .failure(error))
+            if !(error is CancellationError), transport?.canContinueAfterRejection != true { throw error }
+        }
+    }
+
     private func serviceCardBrowse() async throws {
         if cardBrowsePhase == .idle {
             guard recordingStartedAt == nil, !menuIsOpen else {
@@ -678,7 +1101,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             do { try await finishOpticalMagnification() }
             catch GH7CameraError.responseCode(let code) where transport?.canContinueAfterRejection == true {
                 exitCardBrowse()
-                cardError = String(format: "相机拒绝结束传感器放大（0x%04X）。", code)
+                cardError = GH7UserNotice.rejected(code)
                 return
             }
             cardBrowsePhase = .pausing
@@ -703,7 +1126,8 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         let work = cardWork
         let download = work == nil ? queuedCardDownload : nil
         guard work != nil || download != nil else {
-            try await sleep(0.008)
+            if cardPartialReads.isEmpty { try await sleep(0.008) }
+            else { try await serviceCardPartial() }
             return
         }
         cardWork = nil
@@ -728,7 +1152,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             // The outstanding callback has returned. The next iteration can resume or shut down.
         } catch {
             guard transport?.canContinueAfterRejection == true else { throw error }
-            cardError = error.localizedDescription
+            cardError = GH7UserNotice.camera(error, fallback: "无法读取存储卡，请返回媒体页重试。")
             record("存储卡", error: error.localizedDescription)
         }
     }
@@ -780,6 +1204,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         let end = min(cardNextIndex + 40, cardHandles.count)
         var page = [GH7CardMediaObject]()
         for index in cardNextIndex..<end {
+            try await serviceCardPartial()
             let handle = cardHandles[index]
             do {
                 var item = try GH7CardMediaObject(handle: handle,
@@ -806,6 +1231,8 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         let revision = cardRevision
         let file = try await cardCache.download(root: cardCacheRoot(), session: cardCacheSession, object: object,
             read: { command in
+                guard self.cardDownloadID == id else { throw CancellationError() }
+                try await self.serviceCardPartial()
                 guard self.cardDownloadID == id else { throw CancellationError() }
                 return try await self.cardExchange(command, revision: revision).data
             },
@@ -846,7 +1273,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
     }
 
     private func writeAndReadLiveViewQuality(_ target: GH7LiveViewQuality, attempts: Int) async throws -> String? {
-        guard liveViewQualities.contains(target) else { return "当前相机能力表未提供该图传档位。" }
+        guard liveViewQualities.contains(target) else { return GH7UserNotice.unavailableQuality }
         let recipe = try GH7ControlCommandBuilder.setLiveViewQuality(target)
         var rejection: UInt16?
         for attempt in 0..<attempts {
@@ -862,7 +1289,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         }
         let readback = try await readLiveViewQuality()
         if rejection == nil || readback != nil { currentLiveViewQuality = readback }
-        if let rejection { return String(format: "相机拒绝切换图传档位（0x%04X）。", rejection) }
+        if let rejection { return GH7UserNotice.rejected(rejection) }
         guard readback == target else { return "相机未确认所选图传档位，取景将继续。" }
         return nil
     }
@@ -884,12 +1311,12 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             try await sleep(0.250)
             warning = try await writeAndReadLiveViewQuality(target, attempts: 4)
         } catch GH7CameraError.responseCode(let code) where transport?.canContinueAfterRejection == true {
-            warning = String(format: "图传切换未完成（0x%04X）。", code)
+            warning = GH7UserNotice.rejected(code)
         }
 
         do { try await startLiveView() }
-        catch GH7CameraError.responseCode(let code) {
-            throw GH7CameraError.transport(String(format: "相机未确认恢复取景（0x%04X），正在安全关闭。", code))
+        catch GH7CameraError.responseCode {
+            throw GH7CameraError.unverified("无法恢复取景，请重新连接相机。")
         }
         try await sleep(0.426)
         try checkStop()
@@ -985,6 +1412,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         guard menuIsOpen != menuObservation.isOpen else { return }
         menuIsOpen = menuObservation.isOpen
         if menuIsOpen {
+            cancelCinemaFocus()
             workflow.suspendFocusBoxes()
             publishWorkflow()
             if opticalMagnifyActive { enqueue(.opticalMagnifyEnd) }
@@ -1304,6 +1732,37 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         }
     }
 
+    private func writeParameter(_ parameter: GH7ControlParameter, value: UInt32) async throws -> UInt32? {
+        _ = try await exchange(GH7ControlCommandBuilder.write(parameter, value: value))
+        let data = try await exchange(GH7ControlCommandBuilder.read(parameter)).data
+        let readback = try GH7LiveStateParser.parameters(data)
+        parameters.merge(readback) { _, new in new }
+        return readback[parameter]
+    }
+
+    private func performAIWrite(_ write: AIWrite, cameraParameter: GH7ControlParameter, value: UInt32) async throws {
+        guard aiParameterWritesAvailable else {
+            write.continuation.resume(throwing: GH7AIError.unavailable)
+            return
+        }
+        guard let parameter = GH7AIParameter.allCases.first(where: { $0.cameraParameter == cameraParameter }),
+              parameters[cameraParameter] == write.expected, aiChoices(for: parameter).contains(value) else {
+            write.continuation.resume(throwing: GH7AIError.staleAdjustment)
+            return
+        }
+        do {
+            let readback = try await writeParameter(cameraParameter, value: value)
+            guard readback == value else {
+                write.continuation.resume(throwing: GH7AIError.unconfirmedWrite)
+                return
+            }
+            write.continuation.resume()
+        } catch {
+            write.continuation.resume(throwing: error)
+            throw error
+        }
+    }
+
     private func perform(_ action: GH7ControlAction) async throws {
         switch action {
         case .refresh:
@@ -1329,12 +1788,10 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             return try await changeRecordingFormat(.frameRate(value))
         case let .write(parameter, value):
             guard capabilities[parameter]?.choices.contains(value) == true else {
-                lastError = "当前能力表不允许该档位，请刷新参数。"
+                lastError = GH7UserNotice.unavailableQuality
                 return
             }
-            _ = try await exchange(GH7ControlCommandBuilder.write(parameter, value: value))
-            let data = try await exchange(GH7ControlCommandBuilder.read(parameter)).data
-            parameters.merge(try GH7LiveStateParser.parameters(data)) { _, new in new }
+            _ = try await writeParameter(parameter, value: value)
         case let .menu(open):
             guard cameraMenuSupported else { record(Self.flowMenuNotice); return }
             if open { try await finishOpticalMagnification() }
@@ -1352,6 +1809,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             try await releasePendingTouch()
             if !stopRequested { _ = try await pullPreview(routine: false) }
         case let .touchAF(point):
+            cancelCinemaFocus(invalidate: true)
             guard !menuIsOpen, try await touchAutofocus(point) else { return }
             try await finishOpticalMagnification()
             try await updateAfterAutofocus()
@@ -1400,13 +1858,15 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         case .opticalMagnifyEnd:
             try await finishOpticalMagnification()
         case .afOneshot:
+            cancelCinemaFocus(invalidate: true)
             guard !menuIsOpen,
-                  try await autofocusStep(GH7ControlCommandBuilder.afOneshot, operation: "单次自动对焦") else { return }
+                  try await autofocusStep(GH7ControlCommandBuilder.afOneshot) else { return }
             try await finishOpticalMagnification()
             try await updateAfterAutofocus()
         case .focus(.stop), .stopFocus:
             try await stopFocusDrive()
         case let .focus(direction):
+            cancelCinemaFocus(invalidate: true)
             try checkStop()
             let deadline = now() + 0.250
             // Until stopped, even a drive that timed out may have reached the camera.
@@ -1423,6 +1883,9 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 try await sleep(min(0.025, remaining))
             }
             try await stopFocusDrive()
+        case .focusScrubPosition, .focusRack, .focusCancelRack, .focusSetBookmark,
+             .focusSetRackMode, .focusSetRackDrawerExpanded, .focusAddBookmarkSlot, .focusRemoveLastBookmarkSlot:
+            return // Synchronous focus intent is already handled by the enqueue boundary.
         case .capturePhoto:
             _ = try await exchange(GH7ControlCommandBuilder.capturePhoto)
             if videoShutterMode, !stopRequested {
@@ -1474,21 +1937,20 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             return true
         } catch GH7CameraError.responseCode(_) where transport?.canContinueAfterRejection == true {
             let start = try GH7ControlCommandBuilder.afAreaStart(x: point.x, y: point.y)
-            guard try await autofocusStep(start, operation: "移动自动对焦区域") else { return false }
+            guard try await autofocusStep(start) else { return false }
             // A confirmed start owns one End, even if the operator has requested disconnect.
-            guard try await autofocusStep(GH7ControlCommandBuilder.afAreaEnd(),
-                                          operation: "结束自动对焦区域调整", cleanup: true) else { return false }
-            return try await autofocusStep(GH7ControlCommandBuilder.afOneshot, operation: "单次自动对焦")
+            guard try await autofocusStep(GH7ControlCommandBuilder.afAreaEnd(), cleanup: true) else { return false }
+            return try await autofocusStep(GH7ControlCommandBuilder.afOneshot)
         }
     }
 
-    private func autofocusStep(_ recipe: GH7CommandRecipe, operation: String, cleanup: Bool = false) async throws -> Bool {
+    private func autofocusStep(_ recipe: GH7CommandRecipe, cleanup: Bool = false) async throws -> Bool {
         do {
             _ = try await exchange(recipe, cleanup: cleanup)
             return true
         } catch GH7CameraError.responseCode(let code) where transport?.canContinueAfterRejection == true {
             if !stopRequested {
-                lastError = String(format: "相机拒绝了%@（响应码 0x%04X），当前连接与取景保持正常。", operation, code)
+                lastError = GH7UserNotice.rejected(code)
             }
             return false
         }
@@ -1544,7 +2006,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             let data = try await exchange(GH7FlowPlaybackCommand.clipInfo(handle)).data
             guard !stopRequested, !disconnectAfterOpticalEnd else { return }
             let clip = try GH7FlowClipRecord.parse(data, cameraModel: device.model)
-            guard clip.handle == handle else { throw GH7CameraError.malformed("Flow 片段句柄与查询不符。") }
+            guard clip.handle == handle else { throw GH7CameraError.malformed("回放列表读取异常，请重新进入媒体页。") }
             flowPlayback.ingest(clip, thumbnail: thumbnail)
         } catch GH7CameraError.responseCode where transport?.canContinueAfterRejection == true {
             // A removed or unavailable card object does not interrupt live preview.
@@ -1573,17 +2035,17 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             (recipe.opcode == 0x9415 && recipe.parameters.first == 0x51000021) ||
             (recipe.opcode == 0x940c && recipe.parameters == [0x07000012]) {
             guard GH7FlowPlaybackCommand.validate(recipe) else {
-                throw GH7CameraError.unverified("Flow 请求不符合白名单。")
+                throw GH7CameraError.unverified(GH7UserNotice.playbackUnavailable)
             }
         }
         if flowShutdown {
             guard transport.canContinueAfterRejection,
                   recipe == GH7FlowPlaybackCommand.playResume || recipe == GH7FlowPlaybackCommand.playEnd ||
                     recipe == GH7FlowPlaybackCommand.flowState(false) || recipe == Self.flowVendorClose else {
-                throw GH7CameraError.unverified("无法安全提交 Flow 收尾命令。")
+                throw GH7CameraError.unverified(GH7UserNotice.playbackUnavailable)
             }
         } else if !cleanup { try checkStop() }
-        guard nextTID < UInt32.max else { throw GH7CameraError.unverified("PTP 序号耗尽，请重新连接。") }
+        guard nextTID < UInt32.max else { throw GH7CameraError.unverified("连接已超时，请重新连接相机。") }
         let tid = nextTID
         nextTID += 1
         let began = now()
@@ -1616,6 +2078,8 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
     }
 
     private func shutdown() async {
+        cancelCardMedia()
+        cancelCinemaFocus(invalidate: true)
         discardFlowLibrary()
         if !stopRequested, transport?.canContinueAfterRejection == true {
             try? await finishOpticalMagnification()
@@ -1627,6 +2091,10 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 if !transport.isFullyClosed {
                     // If a physical request misses its deadline, keep the adapter and resume cleanup
                     // only once its callback has drained. A logical failure never authorizes a parallel close.
+                    if cinemaMotorStopPending {
+                        try await transport.drain()
+                        try await stopCinemaMotorIfNeeded(cleanup: true)
+                    }
                     if flowPlayback.isEngaged {
                         try await transport.drain()
                         if transport.canContinueAfterRejection {
@@ -1650,7 +2118,6 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                             attemptedCleanup.insert(index)
                             do { _ = try await exchange(recipe, cleanup: true) }
                             catch {
-                                lastError = "清理命令未获确认：\(error.localizedDescription)"
                                 record("清理错误", error: error.localizedDescription)
                             }
                         }
@@ -1678,7 +2145,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
                 confirmed = transport.isFullyClosed
             } catch {
                 confirmed = transport.isFullyClosed
-                lastError = error.localizedDescription
+                if confirmed, !stopRequested, lastError == nil { lastError = GH7UserNotice.disconnected }
                 record("断开", error: error.localizedDescription)
             }
         }
@@ -1691,7 +2158,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
             phase = .disconnected
         } else {
             phase = .waitingForDrain
-            if lastError == nil { lastError = "尚未收到 ICC 关闭确认，可再次请求安全断开。" }
+            if lastError == nil { lastError = "连接尚未关闭，请稍等片刻再试。" }
         }
         worker = nil
         let callbacks = disconnectCallbacks
@@ -1702,6 +2169,11 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
     private func reset() {
         workflow = GH7CameraWorkflow()
         workflowSnapshot = nil
+        cinemaFocusScheduler = GH7CinemaFocusScheduler(rackMode: cinemaFocusPreferences.rackMode,
+                                                       rackDrawerExpanded: cinemaFocusPreferences.rackDrawerExpanded)
+        cinemaMotorStopPending = false
+        publishCinemaFocus()
+        opticalAvailable = true
         opticalFocus = nil
         opticalMagnificationMode = nil
         opticalMoves = GH7OpticalMoveThrottle()
@@ -1727,7 +2199,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         focusStatusUntil = 0
         autofocusStatus = nil
         attemptedCleanup.removeAll()
-        actions.removeAll()
+        clearQueuedActions()
         nextTID = 1
         nextPreviewAt = 0
         idleSync = GH7IdleRecordingSync()
@@ -1790,7 +2262,7 @@ extension GH7ICCControlTransport: GH7MacFlowEventSource {}
         if recentLogs.count > 50 { recentLogs.removeFirst() }
         do { try logger?.append(entry) }
         catch {
-            lastError = "控制日志写入失败，正在安全断开。"
+            lastError = "无法继续连接相机，请重新连接。"
             stopRequested = true
         }
     }

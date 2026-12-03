@@ -595,7 +595,7 @@ extension GH7WorkflowCodec {
     }
 
     func perform(_ action: GH7WorkflowAction, video: Bool, exchange: Exchange) async throws {
-        guard action.valid else { state.feedback = "命令超出相机支持范围。"; return }
+        guard action.valid else { state.feedback = "当前拍摄模式下无法调整这项设置。"; return }
         if case .setLCDVisible = action, !state.canChangeLCD { return }
         state.feedback = nil
         do {
@@ -633,15 +633,14 @@ extension GH7WorkflowCodec {
                 try await syncClock(clock, exchange: exchange)
             }
         } catch GH7CameraError.responseCode(let code) {
-            let formatted = String(format: "0x%04X", code)
             switch action {
-            case .setLCDVisible: state.feedback = "GH7 固件当前模式未开放远程关背屏（码 \(formatted)）。"
-            case .syncClock: state.feedback = "GH7 当前模式未开放同步时间（码 \(formatted)）。"
+            case .setLCDVisible: state.feedback = "当前拍摄模式下无法调整背屏。"
+            case .syncClock: state.feedback = "相机当前模式不支持同步时间。"
             case .set(let p, _) where p.isWBOffset:
-                state.feedback = "当前 WB 模式不支持色偏（\(formatted)）。"
+                state.feedback = code == 0x2019 ? GH7UserNotice.rejected(code) : "当前白平衡模式不支持调整色偏。"
             case .set(let p, _) where p.group == 0x020001f0:
-                state.feedback = "相机当前仅只读（码 \(formatted)）。"
-            default: state.feedback = "当前模式或固件不支持该操作（码 \(formatted)）。"
+                state.feedback = code == 0x2019 ? GH7UserNotice.rejected(code) : "相机当前模式无法调整这项设置。"
+            default: state.feedback = GH7UserNotice.rejected(code)
             }
         }
     }
@@ -751,12 +750,12 @@ extension GH7WorkflowCodec {
         let before = try await exchange(GH7WorkflowCodec.setup)
         readSettings(before)
         guard GH7WorkflowCodec.records(before)[0x08000011].flatMap(GH7WorkflowCodec.readClock) != nil else {
-            state.feedback = "相机未上报可写的 10 字节时钟记录。"
+            state.feedback = "相机当前模式不支持同步时间。"
             return
         }
         _ = try await exchange(GH7WorkflowCodec.clock(clock))
         readSettings(try await exchange(GH7WorkflowCodec.setup))
-        state.feedback = state.cameraClock == clock ? "机身时间已同步。" : "相机尚未回读确认同步时间。"
+        state.feedback = state.cameraClock == clock ? "机身时间已同步。" : "相机尚未确认新时间，请重试。"
     }
 
 }

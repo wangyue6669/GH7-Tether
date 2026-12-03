@@ -66,16 +66,33 @@ enum CinemaGenie {
     }
 }
 
+enum CinemaCameraIdentity {
+    static func modelLabel(_ model: String?) -> String? {
+        guard let name = model?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        if let model = name.range(of: #"\bDC-[A-Z0-9]+(?:-[A-Z0-9]+)*\b"#,
+                                  options: [.regularExpression, .caseInsensitive]) {
+            return name[model].uppercased()
+        }
+        return ["LUMIX", "PANASONIC", "PANASONIC LUMIX"].contains(name.uppercased()) ? nil : name
+    }
+}
+
+enum CinemaStandbyLayout {
+    static let ruleOffset: CGFloat = 16
+
+    static func connectOffset(unit: CGFloat) -> CGFloat { ruleOffset * unit + 18 }
+}
+
 struct CinemaStandbyConnection: Identifiable, Equatable {
     var peerID: UUID?
-    var name = "DC-GH7"
+    var name = "相机"
 
     var id: String { peerID?.uuidString ?? "usb" }
     var transport: CinemaLinkTransport { peerID == nil ? .usb : .wifi }
 
-    static func rows(usbPresent: Bool, peers: [GH7WirelessPeer]) -> [Self] {
-        let usb = usbPresent ? [Self()] : []
-        return usb + peers.map { Self(peerID: $0.id, name: $0.cameraModel ?? "DC-GH7") }
+    static func rows(usbPresent: Bool, usbProductName: String? = nil, peers: [GH7WirelessPeer]) -> [Self] {
+        let usb = usbPresent ? [Self(name: CinemaCameraIdentity.modelLabel(usbProductName) ?? "相机")] : []
+        return usb + peers.map { Self(peerID: $0.id, name: CinemaCameraIdentity.modelLabel($0.cameraModel) ?? "相机") }
     }
 }
 
@@ -131,17 +148,25 @@ struct CinemaLinkHealth {
 enum CinemaConnectionHero: String, CaseIterable {
     case record = "heroRedOrb"
     case camera = "heroModelLabel"
+    case cameraGlyph = "heroCameraGlyph"
     case battery = "heroConnectBattery"
     case transport = "heroConnectionTransport"
 }
 
 enum CinemaCapsulePrompt: Equatable {
-    case connect, devices, connecting, recover
+    case connect, devices, connecting(model: String?), recover
+
+    var isConnecting: Bool {
+        if case .connecting = self { return true }
+        return false
+    }
 
     var title: String {
         switch self {
         case .connect, .devices: return "连接"
-        case .connecting: return "正在连接 DC-GH7…"
+        case .connecting(let model):
+            if let model = CinemaCameraIdentity.modelLabel(model) { return "正在连接 \(model)…" }
+            return "正在连接相机…"
         case .recover: return "再试安全断开"
         }
     }

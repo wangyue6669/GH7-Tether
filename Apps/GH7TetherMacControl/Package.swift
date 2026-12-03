@@ -2,10 +2,11 @@
 import PackageDescription
 
 let appOnlySources = [
+    "AIAssistantOverlayView.swift", "AISettingsView.swift",
     "CinemaActionRail.swift", "CinemaBootSplashView.swift", "CinemaHUD.swift",
     "CinemaMenuLayer.swift", "CinemaStyle.swift", "ControlAppAudit.swift", "ControlShowcase.swift",
     "ControlView.swift", "DiagnosticsDrawer.swift", "FocusRockerBar.swift", "FramingGuidesOverlay.swift",
-    "MacControlApp.swift", "MacStandbyUSBProbe.swift", "MenuGenieEffect.metal", "ParameterDialBar.swift", "MenuGenieSnapshot.swift",
+    "MacControlApp.swift", "MacFlowPlaybackView.swift", "MacStandbyUSBProbe.swift", "MenuGenieEffect.metal", "ParameterDialBar.swift", "MenuGenieSnapshot.swift",
     "FocusPeaking.metal", "OpticalLoupeOverlay.swift", "LiveHistogramView.swift", "LaserTallyOverlay.swift",
     "ShutterCaptureOverlay.swift", "OpticalGauges.swift", "WirelessCapsuleView.swift", "RecordingFormatSheet.swift", "RecordingFormatFixtures"
 ]

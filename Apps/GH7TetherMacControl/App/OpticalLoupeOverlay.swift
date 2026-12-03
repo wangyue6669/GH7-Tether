@@ -67,6 +67,7 @@ struct OpticalLoupeOverlay: View {
         .frame(width: diameter, height: diameter)
         .shadow(color: .black.opacity(0.55), radius: 12, y: 4)
         .position(point)
+        .animation(nil, value: point)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

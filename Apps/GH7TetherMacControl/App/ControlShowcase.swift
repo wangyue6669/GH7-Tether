@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import GH7MacControlKit
 import ImageIO
 import Metal
@@ -6,6 +7,46 @@ import SwiftUI
 
 @MainActor enum ControlShowcase {
     static func run(output: URL) async throws {
+        if output.lastPathComponent == "stage38-ui" {
+            try await runStage38(output: output)
+            return
+        }
+        if output.lastPathComponent == "stage37-ui" {
+            try await runStage37(output: output)
+            return
+        }
+        if output.lastPathComponent == "stage34-lumix-control" {
+            try await runStage34LumixControl(output: output)
+            return
+        }
+        if ["stage36-ai", "stage36-1-ai", "stage36-2-ai"].contains(output.lastPathComponent) {
+            try await runStage36AI(output: output)
+            return
+        }
+        if output.lastPathComponent == "stage35-ai" {
+            try await runStage35AI(output: output)
+            return
+        }
+        if output.lastPathComponent == "stage31-card" {
+            try await runStage31Card(output: output)
+            return
+        }
+        if output.lastPathComponent == "stage305-focus" {
+            try await runStage305Focus(output: output)
+            return
+        }
+        if output.lastPathComponent == "stage304-focus" {
+            try await runStage304Focus(output: output)
+            return
+        }
+        if ["stage301-focus", "stage302-focus", "stage303-focus"].contains(output.lastPathComponent) {
+            try await runStage303Focus(output: output)
+            return
+        }
+        if output.lastPathComponent == "stage30-focus" {
+            try await runStage30Focus(output: output)
+            return
+        }
         if output.lastPathComponent == "24-feather-menu" {
             try await runStage24Menu(output: output)
             return
@@ -874,7 +915,7 @@ import SwiftUI
                 }
                 if let from = start["heroModelLabel"], let to = end["heroModelLabel"] {
                     let rect = flight.frame(from: from, to: to, horizontalLift: 0, verticalLift: 0)
-                    Text("DC-GH7").font(.system(size: 17, weight: .semibold)).tracking(2.2)
+                    Text(verbatim: sample.detectedModel ?? "").font(.system(size: 17, weight: .semibold)).tracking(2.2)
                         .foregroundStyle(CinemaColor.ink.opacity(0.86))
                         .position(x: rect.midX, y: rect.midY)
                         .allowsHitTesting(false)
@@ -1066,6 +1107,249 @@ import SwiftUI
         return url
     }
 
+    private static func runStage38(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let discovery = WirelessCapsuleShowcase(transmitter: false, peers: [], expanded: true, transmitting: false)
+        let standby = try await render(ControlView(session: session, offline: true,
+            wirelessShowcase: discovery, standbyUSBShowcase: true,
+            standbyUSBModelShowcase: "Panasonic LUMIX DC-GH7"), windowTitle: MacControlApp.windowTitle)
+        var display = try loadSample()
+        display.usbMode = .flow
+        var workflow = GH7WorkflowSnapshot()
+        workflow.cameraClock = GH7CameraClock(date: Date(timeIntervalSince1970: 1_796_280_600))
+        workflow.lcdVisible = true
+        display.workflow = workflow
+        let monitor = try await render(ControlView(session: session, offline: true, showcase: display,
+            initialWorkspace: .body), windowTitle: MacControlApp.windowTitle)
+        let ai = GH7AIAudit.snapshot
+        guard ai.requests == 0, ai.keychainAccesses == 0 else { throw GH7AIError.unavailable }
+        try writeWirelessShowcase([
+            ("01-standby-gh7-capsule.png", standby),
+            ("02-monitor-clean-rail-and-body.png", monitor)
+        ], output: output, session: session, stage: "38-ui",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "OFFLINE_USB_MODEL_AND_FLOW_BODY",
+                       "aiNetworkRequests": ai.requests, "aiKeychainAccesses": ai.keychainAccesses])
+    }
+
+    private static func runStage37(output: URL) async throws {
+        let session = GH7MacControlSession()
+        var display = try loadSample()
+        guard let frame = display.frame else { throw CocoaError(.fileReadCorruptFile) }
+        let source = CIImage(cgImage: frame)
+        let graded = source.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: 0.10])
+        guard let ghost = CIContext().createCGImage(graded, from: source.extent) else { throw CocoaError(.fileWriteUnknown) }
+        let result = GH7AIDiagnosisResult(items: [
+            .init(index: 1, severity: .medium, title: "左前高位柔光",
+                  advice: "灯移至镜头左前 45°，高于主体，用柔光保留亮面纹理。",
+                  region: .init(x: 0.24, y: 0.33, width: 0.25, height: 0.30)),
+            .init(index: 2, severity: .low, title: "右后轮廓光", advice: "压低主光一档，窄束贴边。",
+                  region: .init(x: 0.63, y: 0.24, width: 0.12, height: 0.26))
+        ])
+        let monitor = try await render(ControlView(session: session, offline: true, showcase: display,
+            opticalShowcase: OpticalShowcase(histogram: CinemaHistogram.measure(frame),
+                                            loupePoint: CGPoint(x: 845, y: 417)),
+            aiShowcase: .init(result: result, ghostFrame: ghost)), windowTitle: MacControlApp.windowTitle)
+
+        let fixture = try JSONDecoder().decode(RecordingShowcaseFixture.self,
+            from: Data(contentsOf: resource("gh7-15ar-wire", type: "json")))
+        display.recordingCatalog = try fixture.catalog("3")
+        display.recordingFormat = display.recordingCatalog?.current?.recordingFormat
+        display.recordingFilter = try GH7RecordingFormatParser.filter(
+            status: RecordingShowcaseFixture.bytes(fixture.filterStatus),
+            capability: RecordingShowcaseFixture.bytes(fixture.filterCapability))
+        display.canChangeRecordingFormat = true
+        let format = try await render(ControlView(session: session, offline: true, showcase: display,
+            initialState: CinemaInteraction(panel: .recordingFormat)), windowTitle: MacControlApp.windowTitle)
+        let ai = GH7AIAudit.snapshot
+        guard ai.requests == 0, ai.keychainAccesses == 0 else { throw GH7AIError.unavailable }
+        try writeWirelessShowcase([
+            ("01-clean-hud-and-loupe.png", monitor),
+            ("02-recording-format-and-settings.png", format)
+        ], output: output, session: session, stage: "37-ui",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "OFFLINE_LOUPE_AI_AND_RECORDING_FORMAT", "aiNetworkRequests": ai.requests,
+                       "aiKeychainAccesses": ai.keychainAccesses])
+    }
+
+    private static func runStage36AI(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let display = try loadSample()
+        guard let frame = display.frame else { throw CocoaError(.fileReadCorruptFile) }
+        let source = CIImage(cgImage: frame)
+        let lit = source.applyingFilter("CIColorControls", parameters: [
+            kCIInputBrightnessKey: 0.12, kCIInputContrastKey: 1.16, kCIInputSaturationKey: 0.72
+        ]).applyingFilter("CIVignette", parameters: [kCIInputRadiusKey: 1.1, kCIInputIntensityKey: 0.55])
+        guard let ghost = CIContext().createCGImage(lit, from: source.extent) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let diagnosis = GH7AIDiagnosisResult(items: [
+            .init(index: 1, severity: .medium, title: "主光 · 左前方", advice: "灯放镜头左前 45°，高于主体约 30 cm，向下打柔光。以主光为基准，保留亮面纹理。",
+                  region: .init(x: 0.25, y: 0.34, width: 0.38, height: 0.35)),
+            .init(index: 2, severity: .low, title: "轮廓光 · 右后方", advice: "灯置主体右后方，与顶部齐高；用偏硬的窄束擦边，比主光低一档。",
+                  region: .init(x: 0.63, y: 0.28, width: 0.12, height: 0.34)),
+            .init(index: 3, severity: .medium, title: "清理右侧背景", advice: "检查右侧亮斑，用画外黑旗挡住溢光。",
+                  region: .init(x: 0.79, y: 0.52, width: 0.15, height: 0.28))
+        ])
+        if output.lastPathComponent == "stage36-2-ai" || output.lastPathComponent == "stage36-1-ai" {
+            var captures: [(String, Data)] = []
+            for (name, opacity) in [("01-ai-unified-55-with-pin.png", 0.55), ("02-ai-unified-100-no-wrap.png", 1.0)] {
+                let capture = try await render(ControlView(session: session, offline: true, showcase: display,
+                    aiShowcase: .init(result: diagnosis, ghostFrame: ghost, ghostOpacity: opacity)),
+                    windowTitle: MacControlApp.windowTitle)
+                captures.append((name, capture))
+            }
+            let ai = GH7AIAudit.snapshot
+            guard ai.requests == 0, ai.keychainAccesses == 0 else { throw GH7AIError.unavailable }
+            try writeWirelessShowcase(captures, output: output, session: session, stage: "36-2-ai",
+                additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+                metadata: ["fixture": "OFFLINE_RELIGHTED_SOURCE_FRAME", "ghostOpacities": [0.55, 1.0],
+                           "aiNetworkRequests": ai.requests, "aiKeychainAccesses": ai.keychainAccesses])
+            return
+        }
+        let overlay = try await render(ControlView(session: session, offline: true, showcase: display,
+            aiShowcase: .init(result: diagnosis, ghostFrame: ghost)), windowTitle: MacControlApp.windowTitle)
+        let settings = try await render(ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            AISettingsView(offline: true, configuration: .init(backend: .openAICompatible, model: "gpt-4o",
+                baseURL: "http://127.0.0.1:8317/v1", imageModel: "gpt-image-2.5-flare"))
+        }, windowTitle: "AI 副导设置")
+        let ai = GH7AIAudit.snapshot
+        guard ai.requests == 0, ai.keychainAccesses == 0 else { throw GH7AIError.unavailable }
+        try writeWirelessShowcase([
+            ("01-ai-ghost-overlay-55.png", overlay),
+            ("02-ai-settings-image-model.png", settings)
+        ], output: output, session: session, stage: "36-ai",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "OFFLINE_RELIGHTED_SOURCE_FRAME", "ghostOpacity": AIAssistantController.defaultGhostOpacity,
+                       "aiNetworkRequests": ai.requests, "aiKeychainAccesses": ai.keychainAccesses])
+    }
+
+    private static func runStage35AI(output: URL) async throws {
+        let session = GH7MacControlSession()
+        var display = try loadSample()
+        display.parameters[.iso] = 320
+        let action = GH7AICameraAdjustment(parameter: .iso, value: 400)
+        let diagnosis = GH7AIDiagnosisResult(items: [
+            .init(index: 1, severity: .high, title: "暗部层次偏紧",
+                  advice: "边缘细节略沉。可微抬感光度一档，再确认金属高光是否仍留有余量。",
+                  region: .init(x: 0.24, y: 0.26, width: 0.25, height: 0.31), cameraAction: action),
+            .init(index: 2, severity: .medium, title: "收窄反射",
+                  advice: "将右侧光源转离镜头少许，保留轮廓光。",
+                  region: .init(x: 0.67, y: 0.23, width: 0.16, height: 0.24)),
+            .init(index: 3, severity: .low, title: "留出前景呼吸",
+                  advice: "机位抬高少许，整理主体下缘的留白。",
+                  region: .init(x: 0.42, y: 0.71, width: 0.34, height: 0.11))
+        ])
+        let preview = try await render(ControlView(session: session, offline: true, showcase: display,
+            aiShowcase: .init(result: diagnosis)), windowTitle: MacControlApp.windowTitle)
+        display.parameters[.iso] = action.value
+        let applied = try await render(ControlView(session: session, offline: true, showcase: display,
+            aiShowcase: .init(result: diagnosis, receipt: .init(adjustment: action, originalValue: 320))),
+            windowTitle: MacControlApp.windowTitle)
+        let settings = try await render(ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            AISettingsView(offline: true, configuration: .init(backend: .openAICompatible, model: "gpt-4o"))
+        }, windowTitle: "AI 副导 · LUMIX Control")
+        let ai = GH7AIAudit.snapshot
+        guard ai.requests == 0, ai.keychainAccesses == 0 else { throw GH7AIError.unavailable }
+        try writeWirelessShowcase([
+            ("01-ai-broll-spatial-popover.png", preview),
+            ("02-ai-applied-undo-state.png", applied),
+            ("03-ai-settings-sheet.png", settings)
+        ], output: output, session: session, stage: "35-ai",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "SIMULATED_AI_DIAGNOSIS_AND_CAMERA_READBACK",
+                       "aiNetworkRequests": ai.requests, "aiKeychainAccesses": ai.keychainAccesses])
+    }
+
+    private static func runStage34LumixControl(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let title = MacControlApp.windowTitle
+        let idle = try await render(ControlView(session: session, offline: true, showcase: .empty), windowTitle: title)
+        var display = try loadSample()
+        display.model = "DC-GH7"
+        let gh7 = try await render(ControlView(session: session, offline: true, showcase: display), windowTitle: title)
+        display.model = "DC-G9M2"
+        let g9m2 = try await render(ControlView(session: session, offline: true, showcase: display), windowTitle: title)
+        try writeWirelessShowcase([("01-standby-lumix-control.png", idle), ("02-connected-detected-gh7.png", gh7),
+                                   ("03-connected-detected-g9m2.png", g9m2)],
+            output: output, session: session, stage: "34-lumix-control",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["windowTitle": title, "modelFixtures": ["DC-GH7", "DC-G9M2"], "standbyModelVisible": false])
+    }
+
+    private static func runStage305Focus(output: URL) async throws {
+        let session = GH7MacControlSession()
+        var display = try focusSample()
+        let standard = try await render(ControlView(session: session, offline: true,
+            showcase: display, initialState: CinemaInteraction(panel: .focus)))
+        display.cinemaFocus = GH7CinemaFocusState(currentPosition: 1_696,
+            bookmarks: [.a: 1_110, .b: 1_445, .c: 1_895, .d: 2_230],
+            isManualFocusMode: true, visibleBookmarkCount: 4)
+        let expanded = try await render(ControlView(session: session, offline: true,
+            showcase: display, initialState: CinemaInteraction(panel: .focus)))
+        try writeWirelessShowcase([("01-default-ab-plus.png", standard), ("02-expanded-abcd-colors.png", expanded)],
+            output: output, session: session, stage: "30.5-cinema-follow-focus",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["bookmarkSlots": [["A", "B"], display.cinemaFocus.visibleBookmarkSlots.map(\.rawValue)],
+                       "maxBookmarkSlots": GH7FocusBookmarkSlot.allCases.count])
+    }
+
+    private static func runStage304Focus(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let display = try focusSample()
+        let image = try await render(ControlView(session: session, offline: true,
+            showcase: display, initialState: CinemaInteraction(panel: .focus)))
+        try writeWirelessShowcase([("01-apple-fluid-4presets.png", image)],
+            output: output, session: session, stage: "30.4-cinema-follow-focus",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["encoderRange": [500, 3_200], "rackModes": GH7FocusRackMode.presets.map(\.title)])
+    }
+
+    private static func runStage303Focus(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let display = try focusSample()
+        let images = [
+            ("01-vertical-focus-wheel-expanded.png", try await render(ControlView(session: session, offline: true,
+                showcase: display, initialState: CinemaInteraction(panel: .focus)))),
+            ("02-right-rail-side-popover.png", try await render(ControlView(session: session, offline: true,
+                showcase: display, initialState: CinemaInteraction(panel: .peaking))))
+        ]
+        try writeWirelessShowcase(images, output: output, session: session, stage: "30.3-cinema-follow-focus",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["encoderRange": [500, 3_200], "rackModes": GH7FocusRackMode.presets.map(\.title)])
+    }
+
+    private static func focusSample() throws -> ControlDisplay {
+        var display = try loadSample()
+        var workflow = GH7WorkflowSnapshot()
+        workflow.values = [GH7WorkflowParameter.focusMode.rawValue: 3]
+        display.workflow = workflow
+        display.cinemaFocus = GH7CinemaFocusState(currentPosition: 1_420,
+            bookmarks: [.a: 1_100, .b: 1_850], isManualFocusMode: true)
+        return display
+    }
+
+    private static func runStage30Focus(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let manual = try focusSample()
+        var automatic = manual
+        automatic.cinemaFocus = GH7CinemaFocusState()
+        var workflow = GH7WorkflowSnapshot()
+        workflow.values = [GH7WorkflowParameter.focusMode.rawValue: 4]
+        automatic.workflow = workflow
+        let images = [
+            ("01-mf-rack.png", try await render(ControlView(session: session, offline: true,
+                showcase: manual, initialState: CinemaInteraction(panel: .focus)))),
+            ("02-af-mf-hint.png", try await render(ControlView(session: session, offline: true,
+                showcase: automatic, initialState: CinemaInteraction(panel: .focus))))
+        ]
+        try writeWirelessShowcase(images, output: output, session: session, stage: "30.3-cinema-follow-focus",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["declaredFocusModes": [3, 4]])
+    }
+
     private static func loadSample() throws -> ControlDisplay {
         guard let url = Bundle.main.url(forResource: "declared-image", withExtension: "jpg"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -1098,12 +1382,15 @@ import SwiftUI
         return try Data(contentsOf: url)
     }
 
-    private static func render(_ view: some View, size: NSSize = windowSize) async throws -> Data {
+    private static func render(_ view: some View, size: NSSize = windowSize, windowTitle: String? = nil) async throws -> Data {
         let rect = NSRect(origin: .zero, size: size)
+        let style: NSWindow.StyleMask = windowTitle == nil ? [.borderless] : [.titled, .closable, .miniaturizable, .resizable]
+        let contentRect = NSWindow.contentRect(forFrameRect: rect, styleMask: style)
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
-        host.frame = rect
-        let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        host.frame = NSRect(origin: .zero, size: contentRect.size)
+        let window = NSWindow(contentRect: contentRect, styleMask: style, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
+        if let windowTitle { window.title = windowTitle }
         window.contentView = host
         // Let the hosted scroll view resolve its selected item before capturing.
         try await Task.sleep(for: .milliseconds(180))
@@ -1115,7 +1402,9 @@ import SwiftUI
             throw CocoaError(.fileWriteUnknown)
         }
         bitmap.size = rect.size
-        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let capture = windowTitle == nil ? host : host.superview ?? host
+        capture.layoutSubtreeIfNeeded()
+        capture.cacheDisplay(in: capture.bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else {
             throw CocoaError(.fileWriteUnknown)
         }
@@ -1124,6 +1413,40 @@ import SwiftUI
 }
 
 private extension ControlShowcase {
+    static func runStage31Card(output: URL) async throws {
+        let session = GH7MacControlSession()
+        let player = CinemaScreeningPlayer()
+        let renderers = [0.56, 0.38, 0.08, 0.72].map { tint in
+            ImageRenderer(content: ScreeningStudioPlate(hue: tint).frame(width: 1440, height: 810))
+        }
+        for renderer in renderers { renderer.scale = 2 }
+        let plates = renderers.compactMap(\.cgImage)
+        guard plates.count == renderers.count else { throw CocoaError(.fileWriteUnknown) }
+        let names = ["A006C012.MOV", "PANA4685.RW2", "PANA4686.JPG", "A006C013.MP4",
+                     "PANA4687.RW2", "PANA4688.JPG", "A006C014.MOV", "PANA4689.RW2"]
+        let kinds: [GH7CardMediaKind] = [.movie, .raw, .jpeg, .movie, .raw, .jpeg, .movie, .raw]
+        let clips = names.indices.map { index in
+            GH7CardMediaObject(handle: UInt32(index + 1), storageID: 0x10001, kind: kinds[index],
+                filename: names[index], byteCount: kinds[index] == .movie ? 428_000_000 : 35_400_000,
+                thumbnailBytes: 0, width: 3840, height: 2160, captureDate: "20261202",
+                thumbnail: plates[index % plates.count])
+        }
+        func room(_ handle: UInt32, preview: CinemaScreeningPreview) -> CinemaScreeningRoom {
+            CinemaScreeningRoom(channel: .constant(.card), connected: true, cardPhase: .reading,
+                takes: [], objects: clips, cached: [:], progress: nil, loading: false, hasMore: false,
+                storages: [0x10001, 0x20001], selectedStorage: 0x10001, error: nil,
+                takeID: nil, objectID: handle, playback: player, preview: preview,
+                back: {}, selectChannel: { _ in }, selectTake: { _ in }, selectObject: { _ in },
+                selectStorage: { _ in }, loadMore: {}, cancel: {}, toggleStar: { _ in })
+        }
+        let video = try await render(room(1, preview: .init(image: plates[0], duration: 42, position: 14, buffered: [0...27])))
+        let raw = try await render(room(2, preview: .init(image: plates[1], zoomed: true)))
+        try writeWirelessShowcase([("01-card-video-streaming.png", video), ("02-card-raw-preview-loupe.png", raw)],
+            output: output, session: session, stage: "31-card-streaming",
+            additionalShaders: ["cinemaOpticalReveal", "waveformAccumulate", "waveformResolve"],
+            metadata: ["fixture": "Synthetic card media, playback time and buffered ranges"])
+    }
+
     static func runStage12B(output: URL) async throws {
         guard let gpu = MTLCreateSystemDefaultDevice() else { throw CocoaError(.featureUnsupported) }
         let functions = try gpu.makeDefaultLibrary(bundle: .main).functionNames.sorted()

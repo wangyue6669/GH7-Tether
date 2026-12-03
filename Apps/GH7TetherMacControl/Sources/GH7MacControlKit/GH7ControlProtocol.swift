@@ -294,6 +294,22 @@ public enum GH7ControlCommandBuilder {
 
     public static func menu(open: Bool) throws -> GH7CommandRecipe { try GH7CommandRecipes.menu(open: open) }
     public static func focus(_ direction: FocusDrive) throws -> GH7CommandRecipe { try GH7CommandRecipes.focus(direction) }
+    public static func focusDirectPosition(_ position: UInt32) throws -> GH7CommandRecipe {
+        guard (1...65_535).contains(position) else { throw GH7CameraError.malformed("焦点位置必须在 1…65535 内。") }
+        var value = Data()
+        PTPCodec.append(position, to: &value)
+        return try autofocusRecipe(tag: 0x03010031, value: value)
+    }
+
+    public static func focusEncoderPosition(_ position: Int32, speed: UInt32 = 1) throws -> GH7CommandRecipe {
+        guard GH7FocusEncoderScale.isValid(position), speed <= 300 else {
+            throw GH7CameraError.malformed("镜头编码器坐标必须在 −32768…32767 内，速度必须在 0…300 内。")
+        }
+        var value = Data()
+        PTPCodec.append(UInt32(bitPattern: position), to: &value)
+        PTPCodec.append(speed, to: &value)
+        return try autofocusRecipe(tag: 0x03010032, value: value)
+    }
     public static let capturePhoto = GH7CommandRecipes.captureSinglePhoto
     public static let startRecording = GH7CommandRecipes.movieStart()
     public static let stopRecording = GH7CommandRecipes.movieStopFromTetherEvidence

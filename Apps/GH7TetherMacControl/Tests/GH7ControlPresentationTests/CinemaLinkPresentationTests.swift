@@ -30,9 +30,10 @@ final class CinemaLinkPresentationTests: XCTestCase {
         XCTAssertEqual(unavailable.cadenceSegments, 0)
     }
 
-    func testFourHeroElementsUseDistinctAnchorsAndLandInTheirSlots() {
+    func testCameraModelAndStageControlsUseDistinctHeroAnchorsAndLandInTheirSlots() {
         let anchors = CinemaConnectionHero.allCases
-        XCTAssertEqual(Set(anchors.map(\.rawValue)).count, 4)
+        XCTAssertEqual(Set(anchors), [.record, .camera, .cameraGlyph, .battery, .transport])
+        XCTAssertEqual(Set(anchors.map(\.rawValue)).count, anchors.count)
         let settle = CinemaConnectCapsuleFlight(progress: 1, reducedMotion: false)
         for (index, anchor) in anchors.enumerated() {
             let start = CGRect(x: 80 + index * 20, y: 210, width: 20, height: 18)

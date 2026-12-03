@@ -7,6 +7,7 @@ final class MacStandbyUSBProbe: ObservableObject {
     static private(set) var scans = 0
     @Published private(set) var cameraPresent = false
     private(set) var productID: UInt16?
+    @Published private(set) var productName: String?
 
     private let enabled: Bool
     private var pollingTask: Task<Void, Never>?
@@ -38,24 +39,27 @@ final class MacStandbyUSBProbe: ObservableObject {
         pollingTask = nil
         cameraPresent = false
         productID = nil
+        productName = nil
     }
 
     private func applyScan() {
         let result = Self.scan()
         productID = result.productID
+        if result.productName != productName { productName = result.productName }
         if result.present != cameraPresent { cameraPresent = result.present }
     }
 
     // A registry read acquires no camera or PTP session.
-    private static func scan() -> (present: Bool, productID: UInt16?) {
+    private static func scan() -> (present: Bool, productID: UInt16?, productName: String?) {
         scans += 1
-        guard let matching = IOServiceMatching("IOUSBHostDevice") else { return (false, nil) }
+        guard let matching = IOServiceMatching("IOUSBHostDevice") else { return (false, nil, nil) }
         var iterator: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return (false, nil) }
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return (false, nil, nil) }
         defer { IOObjectRelease(iterator) }
 
         var panasonicDevices = 0
         var productID: UInt16?
+        var productName: String?
         while case let device = IOIteratorNext(iterator), device != 0 {
             let vendor = IORegistryEntryCreateCFProperty(device, "idVendor" as CFString, kCFAllocatorDefault, 0)?
                 .takeRetainedValue() as? NSNumber
@@ -64,9 +68,12 @@ final class MacStandbyUSBProbe: ObservableObject {
                 let product = IORegistryEntryCreateCFProperty(device, "idProduct" as CFString, kCFAllocatorDefault, 0)?
                     .takeRetainedValue() as? NSNumber
                 productID = product?.uint16Value
+                let name = IORegistryEntryCreateCFProperty(device, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?
+                    .takeRetainedValue() as? String
+                productName = CinemaCameraIdentity.modelLabel(name)
             }
             IOObjectRelease(device)
         }
-        return (panasonicDevices > 0, panasonicDevices == 1 ? productID : nil)
+        return (panasonicDevices > 0, panasonicDevices == 1 ? productID : nil, panasonicDevices == 1 ? productName : nil)
     }
 }

@@ -24,7 +24,10 @@ struct CinemaHUD: View {
         ZStack {
             HStack(spacing: 0) {
                 HStack(spacing: compact ? 7 : 13) {
-                    cameraIcon
+                    HStack(spacing: 0) {
+                        cameraIcon
+                        cameraModelBadge
+                    }
                     GH7WorkflowReadout(title: "镜头", value: control.workflow?.focalLengthMm.flatMap { $0 > 0 ? "\($0)mm" : nil } ?? "--mm",
                         badge: control.workflow?.exTeleEnabled == true ? "1.4×" : nil, compact: compact) { togglePanel(.workflow(.lens)) }
                     recordingFormatButton(label: "拍摄帧率 \(control.shootingFPSLabel)") {
@@ -67,7 +70,7 @@ struct CinemaHUD: View {
                     else { Color.clear }
                 }
                 .frame(width: 36, height: 28)
-                .stageHeroAnchor(CinemaConnectionHero.camera.rawValue, in: cameraHero)
+                .stageHeroAnchor(CinemaConnectionHero.cameraGlyph.rawValue, in: cameraHero)
                 Circle().fill(control.streaming ? CinemaColor.green : CinemaColor.muted)
                     .frame(width: 5, height: 5).padding(.top, 1)
             }
@@ -77,8 +80,27 @@ struct CinemaHUD: View {
         }
         .buttonStyle(CinemaButtonStyle(disabledOpacity: 0.85))
         .disabled(!cameraMenuAvailable)
-        .accessibilityLabel(cameraMenuOpen ? "收起 GH7 机身菜单" : "打开 GH7 机身菜单")
-        .help([control.model ?? "DC-GH7", control.firmware.map { "FW \($0)" }, control.usbMode?.label].compactMap { $0 }.joined(separator: " · "))
+        .accessibilityLabel(cameraMenuOpen ? "收起相机菜单" : "打开相机菜单")
+        .help([control.detectedModel ?? "LUMIX", control.firmware.map { "FW \($0)" }, control.usbMode?.label].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    private var cameraModelBadge: some View {
+        Group {
+            if let model = control.detectedModel {
+                Text(verbatim: model)
+                    .font(.system(size: compact ? 9 : 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(CinemaColor.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 4))
+                    .help(model)
+                    .stageHeroAnchor(CinemaConnectionHero.camera.rawValue, in: cameraHero)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: -3)))
+            }
+        }
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.stage, value: control.detectedModel)
     }
 
     private func parameter(_ parameter: CinemaParameter) -> some View {
@@ -403,18 +425,20 @@ private struct CinemaConnectPrompt: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            if prompt == .connecting {
+            if prompt.isConnecting {
                 if !reduceMotion { ProgressView().controlSize(.small).tint(CinemaColor.ink) }
                 else { Circle().fill(CinemaColor.ink.opacity(0.7)).frame(width: 5, height: 5) }
             } else if prompt == .recover {
                 Image(systemName: prompt.glyph).font(.system(size: 12, weight: .semibold))
             }
             Text(prompt.title)
-                .font(.system(size: prompt == .connecting ? 11 : 13, weight: .semibold)).tracking(0.45)
+                .font(.system(size: prompt.isConnecting ? 11 : 13, weight: .semibold)).tracking(0.45)
                 .contentTransition(.opacity)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .foregroundStyle(CinemaColor.ink)
-        .fixedSize(horizontal: true, vertical: true)
+        .padding(.horizontal, prompt.isConnecting ? 8 : 0)
     }
 }
 

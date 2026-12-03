@@ -12,7 +12,7 @@ extension GH7WorkflowDrawer {
         case .lens: return "镜头"
         case .tint: return "白平衡色调"
         case .guides: return "构图参考线与水平仪"
-        case .body: return "GH7 机身快捷"
+        case .body: return "机身快捷"
         }
     }
 }
@@ -70,6 +70,7 @@ struct GH7WorkflowReadout: View {
 }
 
 struct GH7WorkflowPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let drawer: GH7WorkflowDrawer
     let state: GH7WorkflowSnapshot?
     let editable: Bool
@@ -109,13 +110,20 @@ struct GH7WorkflowPanel: View {
             if drawer == .lut { GH7PhotoStyleGrid(state: state, editable: editable, restoreLUT: $restoreLUT, perform: perform) }
             else { options }
             if let feedback = state?.feedback, drawer != .guides,
-               !(drawer == .body && state?.setupResponse != nil && feedback.contains("远程关背屏")) {
-                Text(feedback).font(.system(size: 10)).foregroundStyle(.white.opacity(0.73))
+               !(drawer == .body && feedback.contains("背屏")) {
+                Text(GH7UserNotice.plain(feedback)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.73))
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
         .padding(12)
         .foregroundStyle(.white)
+        .animation(workflowMotion, value: state?.values)
+        .animation(workflowMotion, value: state?.feedback)
+        .animation(workflowMotion, value: showLevel)
+    }
+
+    private var workflowMotion: Animation {
+        reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.86)
     }
 
     @ViewBuilder private var options: some View {
@@ -165,21 +173,8 @@ struct GH7WorkflowPanel: View {
                 }
             }
         case .body:
-            HStack {
-                GH7WorkflowPill(title: state?.lcdVisible == false ? "开启背屏" : "关背屏降发热",
-                                selected: state?.lcdVisible == false,
-                                enabled: editable && state?.canChangeLCD != false) {
-                    perform(.setLCDVisible(state?.lcdVisible == false))
-                }
-                if state?.setupResponse == nil && state?.lcdVisible == nil { note("实机探测") }
-                GH7WorkflowPill(title: clockButtonTitle, selected: false,
-                                enabled: editable && state?.cameraClock != nil) { perform(.syncClock(GH7CameraClock())) }
-            }
-            if let code = state?.setupResponse {
-                note(String(format: "GH7 固件当前模式未开放远程关背屏（码 0x%04X）。", code))
-            } else if state?.lcdReadbackConfirmed == false {
-                note("背屏命令已获相机确认，未返回可见性读数。")
-            }
+            GH7WorkflowPill(title: clockButtonTitle, selected: false,
+                            enabled: editable && state?.cameraClock != nil) { perform(.syncClock(GH7CameraClock())) }
             if let clock = state?.cameraClock {
                 note(String(format: "机身时间 %04d-%02d-%02d %02d:%02d",
                             Int(clock.year), Int(clock.month), Int(clock.day), Int(clock.hour), Int(clock.minute)))
@@ -203,6 +198,7 @@ struct GH7WorkflowPanel: View {
 }
 
 private struct GH7PhotoStyleGrid: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: GH7WorkflowSnapshot?
     let editable: Bool
     @Binding var restoreLUT: Bool
@@ -293,6 +289,8 @@ private struct GH7PhotoStyleGrid: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel(label)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .animation(reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.86),
+                           value: selected)
                 .disabled(state?.choice(.photoStyle)?.permits(raw) != true || !editable)
             }
         }
@@ -385,6 +383,7 @@ private struct GH7WBTintScale: View {
 }
 
 struct GH7WorkflowPill: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let selected: Bool
     var enabled = true
@@ -403,6 +402,8 @@ struct GH7WorkflowPill: View {
         }
         .buttonStyle(.plain).disabled(!enabled)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.86),
+                   value: selected)
     }
 }
 
@@ -428,7 +429,7 @@ struct GH7WorkflowFocusControls: View {
                 GH7WorkflowPill(title: "绿框", selected: state?.focusBoxesEnabled == true,
                                 enabled: editable && state != nil) { send(.focusBoxes(state?.focusBoxesEnabled != true)) }
             }
-            if let feedback = state?.feedback { Text(feedback).font(.system(size: 10)).foregroundStyle(.white.opacity(0.7)) }
+            if let feedback = state?.feedback { Text(GH7UserNotice.plain(feedback)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.7)) }
         }
     }
 

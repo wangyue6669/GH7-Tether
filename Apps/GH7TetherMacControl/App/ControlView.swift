@@ -22,9 +22,12 @@ struct OpticalShowcase {
     let opticalShowcase: OpticalShowcase?
     let wirelessShowcase: WirelessCapsuleShowcase?
     let standbyUSBShowcase: Bool?
+    let standbyUSBModelShowcase: String?
     @StateObject private var standbyUSBProbe: MacStandbyUSBProbe
     @StateObject private var wirelessTransmitter: GH7WirelessTransmitter
     @StateObject private var wirelessReceiver: GH7WirelessReceiver
+    @StateObject private var aiAssistant: AIAssistantController
+    private let hasAIShowcase: Bool
     @StateObject private var wirelessPreview = WirelessPreview()
     @State private var wirelessExpanded = false
     @State private var mediaSource: GH7FlowMediaPolicy.Source?
@@ -52,6 +55,7 @@ struct OpticalShowcase {
     @State private var lastLiveDockVisible = false
     @State private var disconnectingPreview = false
     @State private var menuOutlet: CGPoint?
+    @State private var railAnchors: [CinemaRailPanelAnchor: CGFloat] = [:]
     @State private var stageFlightID: UUID?
     @State private var lastConnection: CinemaStandbyConnection?
     @State private var departurePrompt: CinemaCapsulePrompt = .connect
@@ -106,9 +110,10 @@ struct OpticalShowcase {
     @State private var menuQueuedTarget: Bool?
     @State private var selectedTake: UUID?
     @State private var selectedCard: UInt32?
+    @State private var cardFilter = GH7CardMediaFilter.all
     @State private var captureBegan: TimeInterval?
     @State private var recordIntent: RecordIntent?
-    @State private var absorbed = false
+    @State private var absorptionID: UUID?
 
     private struct RecordIntent: Identifiable {
         let id = UUID()
@@ -117,10 +122,15 @@ struct OpticalShowcase {
 
     private var standbyListVisible: Bool { wirelessShowcase?.expanded ?? (wirelessExpanded || standbySelection != nil) }
     private var standbyRows: [CinemaStandbyConnection] {
-        departureRows ?? CinemaStandbyConnection.rows(
+        let rows = departureRows ?? CinemaStandbyConnection.rows(
             usbPresent: standbyUSBShowcase ?? (wirelessShowcase == nil && standbyUSBProbe.cameraPresent),
+            usbProductName: standbyUSBModelShowcase ?? standbyUSBProbe.productName,
             peers: wirelessShowcase?.peers ?? wirelessReceiver.peers
         )
+        guard standbySelection?.transport == .usb, let model = CinemaCameraIdentity.modelLabel(session.device?.model) else {
+            return rows
+        }
+        return rows.map { $0.transport == .usb ? CinemaStandbyConnection(name: model) : $0 }
     }
     private var routeHero: Namespace.ID? {
         standbySelection != nil || (opticalClosing && lastConnection != nil) ? hero : nil
@@ -184,8 +194,8 @@ struct OpticalShowcase {
          gateShowcase: CinemaGateShowcase? = nil,
          wirelessShowcase: WirelessCapsuleShowcase? = nil,
          showHUDCameraMenu: Bool = false, initialLinkMode: Bool = true,
-         standbyUSBShowcase: Bool? = nil, proxyRecorder: CinemaProxyRecorder? = nil,
-         displayWakeLock: CinemaDisplayWakeLock? = nil) {
+         standbyUSBShowcase: Bool? = nil, standbyUSBModelShowcase: String? = nil, proxyRecorder: CinemaProxyRecorder? = nil,
+         displayWakeLock: CinemaDisplayWakeLock? = nil, aiShowcase: AIShowcase? = nil) {
         self.session = session
         self.offline = offline
         self.showcase = showcase
@@ -194,6 +204,9 @@ struct OpticalShowcase {
         self.opticalShowcase = opticalShowcase
         self.wirelessShowcase = wirelessShowcase
         self.standbyUSBShowcase = standbyUSBShowcase
+        self.standbyUSBModelShowcase = standbyUSBModelShowcase
+        hasAIShowcase = aiShowcase != nil
+        _aiAssistant = StateObject(wrappedValue: AIAssistantController(showcase: aiShowcase))
         _linkTelemetryVisible = State(initialValue: initialLinkMode)
         _hudCameraMenuOpen = State(initialValue: offline && showcase?.streaming == true && showHUDCameraMenu)
         let noNetwork = offline || showcase != nil || wirelessShowcase != nil
@@ -217,7 +230,7 @@ struct OpticalShowcase {
             if let wirelessSnapshot { return wirelessSnapshot.display(frame: wirelessPreview.frame, peer: peer) }
             var waiting = ControlDisplay.empty
             waiting.phase = .streaming
-            waiting.model = "DC-GH7"
+            waiting.model = session.device?.model
             waiting.frame = wirelessPreview.frame
             waiting.previewRTTMilliseconds = peer.rttMilliseconds
             return waiting
@@ -226,7 +239,21 @@ struct OpticalShowcase {
     }
 
     var body: some View {
-        connectWirelessLifecycle(to: cinema(displayedControl))
+        let control = displayedControl
+        connectWirelessLifecycle(to: cinema(control))
+            .focusedSceneValue(\.cinemaFocusCommands, CinemaFocusCommandContext(
+                rackNumbers: Set((1...GH7FocusBookmarkSlot.allCases.count).filter { focusShortcuts.rackSlot(for: $0) != nil }),
+                canStop: canStopFocusShortcut, rack: rackFocusShortcut, stop: stopFocusShortcut))
+            .background(CinemaEscapeKeyMonitor(handle: handlePriorityEscape))
+            .onChange(of: control.phase) { _, phase in
+                if phase == .disconnected { aiAssistant.resetSession() }
+            }
+            .onChange(of: receivingWirelessly) { _, receiving in
+                if !receiving { aiAssistant.resetSession() }
+            }
+            .onChange(of: canShowAI(control)) { _, visible in
+                if !visible { aiAssistant.close() }
+            }
     }
 
     private func cinema(_ control: ControlDisplay) -> some View {
@@ -313,9 +340,15 @@ struct OpticalShowcase {
                         else { selectWorkspace(.camera) }
                         return .handled
                     }
-                    if key.key == .space, navigation.workspace == .media {
-                        screeningPlayer.togglePlayback()
-                        return .handled
+                    if navigation.workspace == .media {
+                        if key.key == .space {
+                            screeningPlayer.togglePlayback()
+                            return .handled
+                        }
+                        if selectedCard != nil, key.key == .leftArrow || key.key == .rightArrow {
+                            moveCardSelection(key.key == .leftArrow ? -1 : 1)
+                            return .handled
+                        }
                     }
                     if characters.lowercased() == "h" {
                         toggleCleanMonitor()
@@ -328,6 +361,7 @@ struct OpticalShowcase {
                                                  usesSystemModifier: systemModifier) else { return .ignored }
             return handle(shortcut, control: control) ? .handled : .ignored
         }
+        .onPreferenceChange(CinemaRailAnchorPreference.self) { railAnchors = $0 }
         .onPreferenceChange(MenuOutletPreference.self) { value in
             if let value { menuOutlet = value }
         }
@@ -388,7 +422,10 @@ struct OpticalShowcase {
             if control.streaming { lastStageBattery = percent }
         }
         .onChange(of: control.phase) { previous, phase in
-            if phase != .streaming { disconnectingPreview = false }
+            if phase != .streaming {
+                disconnectingPreview = false
+                if selectedCard != nil || selectedTake != nil { closeMediaPlayback() }
+            }
             updateStage(control, previous: previous)
             if phase == .disconnected || phase == .disconnecting { hudCameraMenuOpen = false }
             if phase == .waitingForDrain || phase == .disconnected {
@@ -476,6 +513,9 @@ struct OpticalShowcase {
             if panel != nil { closeWirelessCapsule() }
         }
         .onDisappear {
+            aiAssistant.cancelAll()
+            closeMediaPlayback()
+            if session.cardBrowsePhase != .idle { session.exitCardBrowse() }
             displayWakeLock.update(false)
             resetPreviewPress()
             feedbackTask?.cancel()
@@ -600,10 +640,9 @@ struct OpticalShowcase {
 
     private func resetDisconnectedWorkspace() {
         navigation.select(.camera)
-        selectedTake = nil
-        selectedCard = nil
+        closeMediaPlayback()
+        cardFilter = .all
         mediaSource = nil
-        screeningPlayer.load(nil)
         remainingReference = 0
         state.disconnect()
         state.clean = false
@@ -669,7 +708,7 @@ struct OpticalShowcase {
                                                          in namespace: Namespace.ID) -> some View {
         let progress = stage.monitorVisible ? 1.0 : 0.0
         GH7CameraGlyph()
-            .matchedGeometryEffect(id: CinemaConnectionHero.camera.rawValue, in: namespace, isSource: false)
+            .matchedGeometryEffect(id: CinemaConnectionHero.cameraGlyph.rawValue, in: namespace, isSource: false)
             .frame(width: 0, height: 0)
             .modifier(StageHeroArc(progress: progress, verticalLift: 54))
             .allowsHitTesting(false)
@@ -709,7 +748,7 @@ struct OpticalShowcase {
     }
 
     private func capsulePrompt(for phase: GH7ControlPhase) -> CinemaCapsulePrompt {
-        if phase == .connecting { return .connecting }
+        if phase == .connecting { return .connecting(model: displayedControl.detectedModel) }
         if phase == .waitingForDrain { return .recover }
         return .connect
     }
@@ -745,8 +784,8 @@ struct OpticalShowcase {
                             .offset(y: hudArrived || reduceMotion || showcase != nil ? 0 : -32)
                             .opacity(hudArrived || showcase != nil ? 1 : 0)
                             .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.stage, value: hudArrived)
-                            .transition(reduceMotion ? fadeTransition : .move(edge: .top).combined(with: .opacity))
                         }
+                        .transition(reduceMotion ? fadeTransition : .move(edge: .top).combined(with: .opacity))
                     }
                     workspaceContent(control, width: contentWidth)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -758,23 +797,30 @@ struct OpticalShowcase {
                     CinemaOpticalRevealHUD(flight: opticalReveal.flight) {
                         HStack(spacing: 0) {
                             CinemaActionRail(control: control, state: state, cameraWorkspace: navigation.workspace == .camera,
-                        menuTransitioningTo: menuQueuedTarget ?? menuTransitioningTo, menuRequestPending: menuTransition.request != nil,
-                        peaking: peakingEnabled || opticalShowcase?.peakedFrame != nil, peakingColor: peakColor,
-                        shortcut: { _ = handle($0, control: control) },
-                        openGuides: { openRailPanel(.workflow(.guides)) }, openPeaking: { openRailPanel(.peaking) },
-                        openFocus: { openRailPanel(.focus) }, dispatch: dispatch, stageHero: stage.monitorVisible ? hero : nil, animateEntrance: showcase == nil, absorbed: absorbed,
-                        canControlCamera: canControlPreview, canToggleMenu: canControlPreview,
-                        canMagnify: canMagnify(control))
-                    CinemaNavigationRail(navigation: navigation, select: selectWorkspace,
-                        showsProxyBadge: mediaPolicy.allowsProxy,
-                        flowPlayback: !mediaPolicy.allowsProxy && !receivingWirelessly ? session.flowPlayback : nil)
+                                menuTransitioningTo: menuQueuedTarget ?? menuTransitioningTo,
+                                menuRequestPending: menuTransition.request != nil,
+                                peaking: peakingEnabled || opticalShowcase?.peakedFrame != nil, peakingColor: peakColor,
+                                shortcut: { _ = handle($0, control: control) },
+                                openGuides: { openRailPanel(.workflow(.guides)) }, openPeaking: { openRailPanel(.peaking) },
+                                openFocus: { openRailPanel(.focus) },
+                                dispatch: dispatch, stageHero: stage.monitorVisible ? hero : nil,
+                                animateEntrance: showcase == nil, absorbed: absorptionID != nil,
+                                canControlCamera: canControlPreview, canToggleMenu: canControlPreview,
+                                canMagnify: canMagnify(control), aiEnabled: aiAssistant.enabled,
+                                canToggleAI: canShowAI(control), toggleAI: toggleAI)
+                            CinemaNavigationRail(navigation: navigation, select: selectWorkspace,
+                                showsProxyBadge: mediaPolicy.allowsProxy,
+                                flowPlayback: !mediaPolicy.allowsProxy && !receivingWirelessly ? session.flowPlayback : nil)
                         }
                     }
+                    .transition(reduceMotion ? fadeTransition : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.monitor, value: state.clean)
         }
+        .clipped()
         .overlay(alignment: .topLeading) { hudCameraMenu(control) }
-        .animation(CinemaMotion.fade, value: hudCameraMenuOpen)
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: hudCameraMenuOpen)
         .coordinateSpace(name: "cinemaMonitorRow")
         .task {
             guard showcase == nil else { return }
@@ -784,12 +830,15 @@ struct OpticalShowcase {
         .onChange(of: control.recordingStart) { before, now in
             recordIntent = nil
             if before != nil, now == nil, control.streaming {
-                absorbed = true
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(180))
-                    absorbed = false
-                }
+                absorptionID = UUID()
+            } else if now != nil {
+                absorptionID = nil
             }
+        }
+        .task(id: absorptionID) {
+            guard let id = absorptionID else { return }
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            if absorptionID == id { absorptionID = nil }
         }
         .onChange(of: control.error) { _, error in
             if error != nil { recordIntent = nil }
@@ -801,18 +850,34 @@ struct OpticalShowcase {
         }
     }
 
-    @ViewBuilder private func workspaceContent(_ control: ControlDisplay, width: CGFloat) -> some View {
-        switch navigation.workspace {
-        case .camera, .body: monitor(control, width: width)
-        case .media:
-            if selectedTake != nil || selectedCard != nil { screeningRoom(control) }
-            else { mediaSources() }
-        case .settings:
-            CinemaSettingsStage(control: control, clean: state.clean, canDisconnect: canDisconnect,
-                toggleClean: toggleCleanMonitor, refresh: { dispatch(.refresh) }, disconnect: disconnect,
-                chooseQuality: chooseQuality, autoClearProxyOnExit: $autoClearProxyOnExit,
-                proxyBytes: proxyRecorder.totalBytes, clearProxy: clearAllProxyClips)
+    private var workspaceTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.985))
+    }
+
+    private func workspaceContent(_ control: ControlDisplay, width: CGFloat) -> some View {
+        let screening = selectedTake != nil || selectedCard != nil
+        let motion = reduceMotion ? CinemaMotion.fade : CinemaMotion.panel
+        return ZStack {
+            switch navigation.workspace {
+            case .camera, .body:
+                monitor(control, width: width)
+                    .transition(workspaceTransition)
+            case .media:
+                if screening {
+                    screeningRoom(control).transition(workspaceTransition)
+                } else {
+                    mediaSources().transition(workspaceTransition)
+                }
+            case .settings:
+                CinemaSettingsStage(control: control, clean: state.clean, canDisconnect: canDisconnect,
+                    toggleClean: toggleCleanMonitor, refresh: { dispatch(.refresh) }, disconnect: disconnect,
+                    chooseQuality: chooseQuality, autoClearProxyOnExit: $autoClearProxyOnExit,
+                    proxyBytes: proxyRecorder.totalBytes, clearProxy: clearAllProxyClips)
+                    .transition(workspaceTransition)
+            }
         }
+        .animation(motion, value: navigation.workspace)
+        .animation(motion, value: screening)
     }
 
     private func mediaSources() -> some View {
@@ -830,23 +895,30 @@ struct OpticalShowcase {
                 .buttonStyle(.bordered)
                 .padding(.horizontal, 16).padding(.top, 8)
             }
-            if source == .flow {
-                GH7FlowClipLibrary(playback: session.flowPlayback, flowMode: !policy.allowsProxy,
-                                  enabled: session.canStartFlowPlayback, play: session.beginFlowPlayback)
-                    .onAppear { session.flowPlayback.markClipsRead() }
-            } else {
-                CinemaMediaLibrary(channel: source == .card ? .card : .takes, takes: visibleTakes, objects: visibleCardMedia,
-                    loading: session.cardLoading, error: session.cardError, hasMore: session.cardHasMore,
-                    storages: session.cardStorages, selectedStorage: session.selectedCardStorage,
-                    selectChannel: selectScreeningChannel, selectTake: { selectedTake = $0 },
-                    selectPhoto: selectPhoto, selectStorage: session.selectCardStorage,
-                    loadMore: session.loadMoreCardObjects, toggleStar: proxyRecorder.toggleStar,
-                    proxyBytes: proxyRecorder.totalBytes, clearProxy: clearAllProxyClips,
-                    showsChannelTabs: !wirelessAllowed, noExposedVideoNotice: policy.noExposedVideoNotice,
-                    noExposedVideoAction: policy.noExposedVideoAction,
-                    openVideoFallback: { selectMediaSource(policy.defaultSource) })
+            ZStack {
+                if source == .flow {
+                    GH7FlowClipLibrary(playback: session.flowPlayback, flowMode: !policy.allowsProxy,
+                                      enabled: session.canStartFlowPlayback, play: session.beginFlowPlayback)
+                        .onAppear { session.flowPlayback.markClipsRead() }
+                        .transition(workspaceTransition)
+                } else {
+                    CinemaMediaLibrary(channel: source == .card ? .card : .takes, takes: visibleTakes, objects: visibleCardMedia,
+                        loading: session.cardLoading, error: session.cardError, hasMore: session.cardHasMore,
+                        storages: session.cardStorages, selectedStorage: session.selectedCardStorage,
+                        selectChannel: selectScreeningChannel, selectTake: { selectedTake = $0 },
+                        selectPhoto: selectPhoto, selectStorage: session.selectCardStorage,
+                        loadMore: session.loadMoreCardObjects, toggleStar: proxyRecorder.toggleStar,
+                        proxyBytes: proxyRecorder.totalBytes, clearProxy: clearAllProxyClips,
+                        showsChannelTabs: !wirelessAllowed,
+                        noExposedVideoNotice: policy.noExposedVideoNotice,
+                        noExposedVideoAction: policy.noExposedVideoAction,
+                        openVideoFallback: { selectMediaSource(policy.defaultSource) }, filter: $cardFilter)
+                        .id(source)
+                        .transition(workspaceTransition)
+                }
             }
         }
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel, value: source)
     }
 
     private func mediaSourceTitle(_ source: GH7FlowMediaPolicy.Source) -> String {
@@ -872,6 +944,7 @@ struct OpticalShowcase {
         hudCameraMenuOpen = false
         guard destination != navigation.workspace else { return }
         closeWirelessCapsule()
+        aiAssistant.close()
         if navigation.workspace == .camera && receivingWirelessly && displayedControl.opticalMagnifySupported {
             dispatch(.opticalMagnifyEnd)
         }
@@ -892,7 +965,10 @@ struct OpticalShowcase {
     }
 
     private func closeMediaPlayback() {
-        if selectedCard != nil { session.cancelCardDownload() }
+        if selectedCard != nil {
+            session.cancelCardMedia()
+            session.cancelCardDownload()
+        }
         selectedTake = nil
         selectedCard = nil
         screeningPlayer.load(nil)
@@ -912,11 +988,35 @@ struct OpticalShowcase {
     }
 
     private func selectPhoto(_ handle: UInt32) {
-        guard session.cardBrowseActive,
+        guard session.cardBrowseActive, selectedCard != handle,
               let object = visibleCardMedia.first(where: { $0.id == handle }) else { return }
-        session.cancelCardDownload()
+        closeMediaPlayback()
         selectedCard = handle
-        if !object.needsDownloadConfirmation { session.downloadCardObject(handle: handle) }
+        if object.kind == .movie {
+            if let stream = session.makeCardStreamingAsset(for: object) {
+                screeningPlayer.load(asset: stream.asset, loader: stream.loader, identifier: String(handle))
+            }
+        } else {
+            session.loadCardPreview(handle: handle)
+        }
+        keyboardFocused = true
+    }
+
+    private func moveCardSelection(_ step: Int) {
+        let items = visibleCardMedia.filter { cardFilter.includes($0.kind) }
+        guard let index = items.firstIndex(where: { $0.handle == selectedCard }) else { return }
+        let next = index + step
+        if items.indices.contains(next) { selectPhoto(items[next].handle) }
+        else if step > 0 { session.loadMoreCardObjects() }
+    }
+
+    private func selectCardFilter(_ filter: GH7CardMediaFilter) {
+        cardFilter = filter
+        if let selectedCard, visibleCardMedia.contains(where: { $0.handle == selectedCard && filter.includes($0.kind) }) {
+            return
+        }
+        if let next = visibleCardMedia.first(where: { filter.includes($0.kind) }) { selectPhoto(next.handle) }
+        else { closeMediaPlayback() }
     }
 
     private func screeningRoom(_ control: ControlDisplay) -> some View {
@@ -926,8 +1026,10 @@ struct OpticalShowcase {
             cardPhase: session.cardBrowsePhase, takes: visibleTakes, objects: visibleCardMedia,
             cached: session.cachedCardFiles, progress: card ? session.cardProgress : nil, loading: card && session.cardLoading,
             hasMore: session.cardHasMore, storages: session.cardStorages, selectedStorage: session.selectedCardStorage,
-            error: card ? session.cardError ?? control.error : proxyRecorder.error,
+            error: card ? session.cardError ?? session.cardMediaError ?? control.error : proxyRecorder.error,
             takeID: selectedTake, objectID: selectedCard, playback: screeningPlayer, still: film.latest,
+            cardFilter: Binding(get: { cardFilter }, set: { selectCardFilter($0) }), cardPhoto: session.cardPreviewImage,
+            cardPhotoLoading: card && session.cardPreviewLoading, returnToCamera: { selectWorkspace(.camera) },
             back: closeMediaPlayback, selectChannel: selectScreeningChannel, selectTake: { selectedTake = $0 },
             selectObject: selectPhoto, selectStorage: { id in
                 closeMediaPlayback()
@@ -957,7 +1059,7 @@ struct OpticalShowcase {
                     .padding(.leading, 16)
                     .padding(.top, 52)
             }
-            .transition(.opacity)
+            .transition(reduceMotion ? fadeTransition : .scale(scale: 0.94, anchor: .topLeading).combined(with: .opacity))
         }
     }
 
@@ -984,7 +1086,7 @@ struct OpticalShowcase {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, proxy.size.height / 2 + 33 * unit + 29)
+                    .padding(.top, proxy.size.height / 2 + CinemaStandbyLayout.connectOffset(unit: unit))
                     .transition(reduceMotion ? fadeTransition : .offset(y: 9).combined(with: .scale(scale: 0.97))
                         .combined(with: .opacity))
                     .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.stage, value: control.error)
@@ -1036,7 +1138,7 @@ struct OpticalShowcase {
         if wirelessTransmitter.isTransmitting { wirelessTransmitter.stop() }
         else {
             wirelessTransmitter.start(name: Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
-                                      cameraModel: session.device?.model ?? "DC-GH7",
+                                      cameraModel: session.device?.model,
                                       format: session.recordingFormat?.summary)
         }
     }
@@ -1127,7 +1229,7 @@ struct OpticalShowcase {
         let expanded = standbyListVisible && !recovering
         let rows = standbyRows
         let prompt = expanded ? CinemaCapsulePrompt.devices : capsulePrompt(for: control.phase)
-        let width: CGFloat = expanded ? 256 : recovering ? 146 : 112
+        let width: CGFloat = expanded ? 256 : recovering ? 146 : prompt.isConnecting ? 192 : 112
         let height: CGFloat = expanded ? CGFloat(max(1, min(rows.count, 4))) * 46 + 10 : 44
 
         return ZStack {
@@ -1180,7 +1282,7 @@ struct OpticalShowcase {
             if returningHero && lastConnection != nil {
                 HStack {
                     Color.clear.frame(width: 26, height: 22)
-                        .stageHeroAnchor(CinemaConnectionHero.camera.rawValue, in: hero)
+                        .stageHeroAnchor(CinemaConnectionHero.cameraGlyph.rawValue, in: hero)
                     Spacer()
                     Color.clear.frame(width: 20, height: 20)
                         .stageHeroAnchor(CinemaConnectionHero.transport.rawValue, in: hero)
@@ -1191,10 +1293,11 @@ struct OpticalShowcase {
         }
         .stageHeroAnchor(CinemaConnectionHero.battery.rawValue, in: opticalClosing && stage.monitorVisible ? nil : hero)
         .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel, value: expanded)
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.stage, value: prompt)
     }
 
     private func standbyConnectionRow(_ row: CinemaStandbyConnection) -> some View {
-        let anchor = standbySelection == row ? routeHero : nil
+        let anchor = standbySelection?.id == row.id ? routeHero : nil
         return Button { chooseStandbyConnection(row) } label: {
             HStack(spacing: 10) {
                 Group {
@@ -1202,9 +1305,10 @@ struct OpticalShowcase {
                     else { Color.clear }
                 }
                 .frame(width: 28, height: 22)
-                .stageHeroAnchor(CinemaConnectionHero.camera.rawValue, in: anchor)
+                .stageHeroAnchor(CinemaConnectionHero.cameraGlyph.rawValue, in: anchor)
                 Text(row.name).font(.system(size: 13.5, weight: .semibold, design: .monospaced))
                     .tracking(0.4).lineLimit(1)
+                    .stageHeroAnchor(CinemaConnectionHero.camera.rawValue, in: anchor)
                 Spacer(minLength: 8)
                 CinemaLinkGlyph(transport: row.transport, stageHero: anchor)
             }
@@ -1399,6 +1503,10 @@ struct OpticalShowcase {
                     monitorSurface(control, viewport: viewport.size, imageSize: imageSize, menuVisible: menuVisible,
                                    outlet: localOutlet, gate: gate, gateRect: gateRect)
                 }
+                if let originalImage {
+                    AIGhostPreview(frame: aiAssistant.enabled && canShowAI(control) && !opticalClosing
+                        ? aiAssistant.ghostFrame : nil, rect: originalImage, opacity: aiAssistant.ghostOpacity)
+                }
                 if !opticalClosing, let image {
                     if !menuVisible && control.previewIsMenu != true && !state.clean && !control.opticalMagnifyActive {
                         GH7WorkflowOverlay(state: control.workflow, image: image, levelEnabled: levelEnabled,
@@ -1420,6 +1528,18 @@ struct OpticalShowcase {
                     }
                     LaserTallyOverlay(image: image, active: recording)
                 }
+                ZStack {
+                    if aiAssistant.enabled, canShowAI(control), !opticalClosing, let image = originalImage,
+                       image.width >= 360, image.height >= 225 {
+                        aiOverlay(control, image: image)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.98).combined(with: .opacity))
+                            .zIndex(25)
+                    }
+                }
+                .animation(reduceMotion ? CinemaMotion.fade : .spring(response: 0.30, dampingFraction: 0.86),
+                           value: aiAssistant.enabled)
+                .animation(reduceMotion ? CinemaMotion.fade : .spring(response: 0.30, dampingFraction: 0.86),
+                           value: canShowAI(control))
                 if let gate, let gateRect {
                     CinemaGateTransition(frame: gate)
                         .frame(width: gateRect.width, height: gateRect.height)
@@ -1494,7 +1614,7 @@ struct OpticalShowcase {
                             .transition(.opacity)
                     }
                     if let image = originalImage, opticsAvailable(control), gate == nil {
-                        opticalOverlays(control, image: image)
+                        opticalOverlays(control, image: image, viewport: viewport.size)
                     }
                     if state.panel == .recordingFormat {
                         RecordingFormatSheet(control: control, chooseContainer: { _ = dispatchRecordingChoice(.setRecordingFormat($0)) },
@@ -1509,10 +1629,7 @@ struct OpticalShowcase {
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -10)))
                             .zIndex(11)
                     } else {
-                        panel(control)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 22)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        panel(control, size: viewport.size, monitorOriginY: origin.y)
                     }
                 }
             }
@@ -1537,18 +1654,111 @@ struct OpticalShowcase {
         }
     }
 
+    private func toggleAI() {
+        let control = displayedControl
+        guard canShowAI(control) else { return }
+        if !aiAssistant.enabled { dismissPanel() }
+        withAnimation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel) {
+            aiAssistant.toggle(frame: offline ? nil : control.frame) { aiContext(control) }
+        }
+    }
+
+    private func canShowAI(_ control: ControlDisplay) -> Bool {
+        (hasAIShowcase || (!offline && showcase == nil)) && control.streaming &&
+            navigation.workspace == .camera && !state.clean && !showsMenu(control) &&
+            !control.opticalMagnifyActive && !control.switchingQuality && !control.switchingRecordingFormat
+    }
+
+    private func aiOverlay(_ control: ControlDisplay, image: CGRect) -> some View {
+        AIAssistantOverlayView(assistant: aiAssistant, size: image.size,
+            canDiagnose: !offline && control.frame != nil, canUseReference: !offline && control.frame != nil,
+            canChange: { hasAIShowcase || aiCanChange($0) },
+            diagnose: {
+                let current = displayedControl
+                guard !offline, canShowAI(current), let frame = current.frame else { return }
+                aiAssistant.diagnose(frame, context: aiContext(current))
+            }, saveReference: {
+                guard !offline, canShowAI(displayedControl) else { return }
+                aiAssistant.setReference(displayedControl.frame)
+            }, change: { item in
+                guard !offline, aiCanChange(item), let parameter = item.cameraAction?.parameter,
+                      let original = aiCurrentValue(parameter) else { return }
+                aiAssistant.change(item, original: original, write: writeAIAdjustment)
+            })
+            .position(x: image.midX, y: image.midY)
+            .transition(reduceMotion ? .opacity :
+                .opacity
+                .combined(with: .scale(scale: 0.95, anchor: .bottom))
+                .combined(with: .offset(y: 12)))
+    }
+
+    private func aiCanChange(_ item: GH7AIDiagnosisItem) -> Bool {
+        guard !offline, canShowAI(displayedControl), let action = item.cameraAction,
+              let current = aiCurrentValue(action.parameter) else { return false }
+        let values = aiChoices(action.parameter)
+        if let receipt = aiAssistant.receipts[item.index] {
+            return current == receipt.adjustment.value && values.contains(receipt.originalValue)
+        }
+        return current != action.value && values.contains(action.value)
+    }
+
+    private func aiCurrentValue(_ parameter: GH7AIParameter) -> UInt32? {
+        if parameter == .peaking { return peakingEnabled ? 1 : 0 }
+        return parameter.cameraParameter.flatMap { session.parameters[$0] }
+    }
+
+    private func aiChoices(_ parameter: GH7AIParameter) -> [UInt32] {
+        if parameter == .peaking { return [0, 1] }
+        return receivingWirelessly ? [] : session.aiChoices(for: parameter)
+    }
+
+    private func writeAIAdjustment(_ parameter: GH7AIParameter, expected: UInt32, value: UInt32) async throws {
+        guard !offline, canShowAI(displayedControl), aiCurrentValue(parameter) == expected,
+              aiChoices(parameter).contains(value) else { throw GH7AIError.staleAdjustment }
+        if parameter == .peaking { setPeaking(value == 1) }
+        else { try await session.writeAIParameter(parameter, expected: expected, value: value) }
+    }
+
+    private func aiContext(_ control: ControlDisplay) -> GH7AISceneContext {
+        var metadata: [String: String] = [:]
+        metadata["机型"] = control.detectedModel
+        if let focal = control.workflow?.focalLengthMm { metadata["镜头焦段"] = "\(focal) mm" }
+        let workflowFields: [(GH7WorkflowParameter, String)] = [
+            (.photoStyle, "照片格调"), (.lut1, "LUT 1"), (.lut2, "LUT 2"), (.focusMode, "对焦模式")
+        ]
+        for (key, name) in workflowFields {
+            if let value = control.workflow?.value(key) { metadata[name] = key.label(value) }
+        }
+        var allowed: [GH7AIParameter: [UInt32]] = [:]
+        for parameter in GH7AIParameter.allCases {
+            if let camera = parameter.cameraParameter, let value = control.parameters[camera] {
+                metadata[camera.title] = parameter.label(value)
+            }
+            allowed[parameter] = aiChoices(parameter)
+        }
+        return GH7AISceneContext(metadata: metadata, allowedValues: allowed)
+    }
+
     private func opticsAvailable(_ control: ControlDisplay) -> Bool {
         control.streaming && CinemaOptics.allowsMonitoring(
             menu: control.menu || showsMenu(control) || control.previewIsMenu == true, clean: state.clean
         )
     }
 
-    @ViewBuilder private func opticalOverlays(_ control: ControlDisplay, image: CGRect) -> some View {
-        if !control.opticalMagnifyActive, let point = opticalShowcase?.loupePoint ?? pressLoupePoint ?? (loupeEnabled ? hoverPoint : nil),
-           image.contains(point), let frame = opticalShowcase?.peakedFrame ?? control.frame {
-            OpticalLoupeOverlay(frame: frame, image: image, point: point,
-                                peaking: peakingEnabled && opticalShowcase?.peakedFrame == nil ? peakColor : nil)
+    @ViewBuilder private func opticalOverlays(_ control: ControlDisplay, image: CGRect, viewport: CGSize) -> some View {
+        let point = opticalShowcase?.loupePoint ?? pressLoupePoint ?? (loupeEnabled ? hoverPoint : nil)
+        let frame = opticalShowcase?.peakedFrame ?? control.frame
+        let visible = !control.opticalMagnifyActive && point.map { image.contains($0) } == true && frame != nil
+        ZStack {
+            if visible, let point, let frame {
+                let anchor = UnitPoint(x: point.x / max(1, viewport.width), y: point.y / max(1, viewport.height))
+                OpticalLoupeOverlay(frame: frame, image: image, point: point,
+                    peaking: peakingEnabled && opticalShowcase?.peakedFrame == nil ? peakColor : nil)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: anchor).combined(with: .opacity))
+            }
         }
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: visible)
+        .allowsHitTesting(false)
         if let captureBegan, let frame = film.latest {
             ShutterCaptureOverlay(frame: frame, image: image, began: captureBegan, showDestination: false)
         }
@@ -1615,7 +1825,7 @@ struct OpticalShowcase {
         film.reset()
         captureBegan = nil
         recordIntent = nil
-        absorbed = false
+        absorptionID = nil
     }
 
     private func monitorSurface(_ control: ControlDisplay, viewport: CGSize, imageSize: CGSize?,
@@ -1756,6 +1966,7 @@ struct OpticalShowcase {
     }
 
     private func routeTap(_ location: CGPoint, control: ControlDisplay, viewport: CGSize, imageSize: CGSize?) {
+        if aiAssistant.enabled { aiAssistant.selected = nil }
         // Map only the sharp frame in its fitted viewport, never a departing or provisional image.
         if wirelessExpanded {
             closeWirelessCapsule()
@@ -1828,7 +2039,7 @@ struct OpticalShowcase {
     private func workflowPanel(_ kind: GH7WorkflowDrawer, control: ControlDisplay) -> GH7WorkflowPanel {
         GH7WorkflowPanel(drawer: kind, state: control.workflow,
             editable: control.streaming && canControlPreview && !control.menu && control.recordingStart == nil,
-            clockButtonTitle: "同步 Mac 时间", restoreLUT: $restoreLUT, showLevel: $levelEnabled,
+            clockButtonTitle: "同步相机时间", restoreLUT: $restoreLUT, showLevel: $levelEnabled,
             swapAxes: $swapLevelAxes, flipRoll: $flipLevelRoll, flipPitch: $flipLevelPitch,
             guides: CinemaGuide.allCases.map(\.label), selectedGuide: state.guide.rawValue,
             chooseGuide: { if let guide = CinemaGuide(rawValue: $0) { state.guide = guide } },
@@ -1838,57 +2049,85 @@ struct OpticalShowcase {
             })
     }
 
-    private func panel(_ control: ControlDisplay) -> some View {
-        ZStack(alignment: .bottom) {
+    private func panel(_ control: ControlDisplay, size: CGSize, monitorOriginY: CGFloat) -> some View {
+        ZStack(alignment: .trailing) {
             if let active = navigation.workspace == .body ? CinemaPanel.workflow(.body) : state.panel {
-                Group {
-                    if active == .peaking {
-                        CinemaPeakingSettingsPanel(enabled: peakingEnabled, selected: peakColor,
-                            options: PeakingColor.allCases, accent: CinemaColor.cinemaBlue,
-                            title: { $0.rawValue }, tint: { $0.color }, setEnabled: setPeaking,
-                            choose: { color in peakColor = color; setPeaking(true) }, dismiss: dismissPanel)
-                    } else {
-                        panelBody(active, control: control)
-                    }
+                if active == .focus {
+                    focusWheel(control, viewportWidth: size.width)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(railPanelTransition)
+                        .zIndex(10)
+                } else if let anchor = active.railAnchor {
+                    let y = railAnchors[anchor].map { $0 - monitorOriginY }
+                    sidePanel(active, control: control)
+                        .frame(width: min(268, size.width * 0.42))
+                        .padding(.trailing, 6)
+                        .padding(.top, anchor.alignsTop ? max(8, (y ?? 20) - 20) : 0)
+                        .padding(.bottom, anchor.alignsTop ? 0 : max(8, size.height - (y ?? size.height) - 20))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: anchor.alignsTop ? .topTrailing : .bottomTrailing)
+                        .transition(railPanelTransition)
+                        .zIndex(10)
+                } else {
+                    panelBody(active, control: control)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 22)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .id(active == .workflow(.body))
+                        .transition(active == .workflow(.body) ? workspaceTransition : panelTransition)
+                        .zIndex(10)
                 }
-                .transition(panelTransition)
-                .zIndex(10)
             }
         }
         .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel, value: state.panel)
     }
 
+    private func focusWheel(_ control: ControlDisplay, viewportWidth: CGFloat) -> some View {
+        FocusRockerBar(focus: control.cinemaFocus, viewportWidth: viewportWidth,
+            electronicAvailable: control.streaming && !receivingWirelessly && !showsMenu(control) &&
+                menuTransition.request == nil && control.cardBrowsePhase == .idle &&
+                !control.switchingQuality && !control.switchingRecordingFormat && !session.flowPlayback.isEngaged,
+            autofocusEnabled: control.streaming && !control.menu && menuTransition.request == nil && canControlPreview,
+            dispatch: dispatch)
+    }
+
+    @ViewBuilder private func sidePanel(_ active: CinemaPanel, control: ControlDisplay) -> some View {
+        switch active {
+        case .peaking:
+            CinemaPeakingSettingsPanel(enabled: peakingEnabled, selected: peakColor,
+                options: PeakingColor.allCases, accent: CinemaColor.cinemaBlue,
+                title: { $0.rawValue }, tint: { $0.color }, setEnabled: setPeaking,
+                choose: { color in peakColor = color; setPeaking(true) }, dismiss: dismissPanel)
+        case .workflow(.guides):
+            workflowPanel(.guides, control: control).cinemaPanel(cornerRadius: 14)
+        default:
+            EmptyView()
+        }
+    }
+
     private func panelBody(_ active: CinemaPanel, control: ControlDisplay) -> some View {
         ZStack(alignment: .bottom) {
             switch active {
-            case .recordingFormat, .peaking:
-                EmptyView()
             case let .dial(parameter):
                 ParameterDialBar(parameter: parameter, control: control, keysEnabled: !bootActive,
                                  hapticsEnabled: !offline && showcase == nil,
                                  select: { key, value in
                                      guard state.panel == .dial(parameter) else { return }
                                      dispatch(.write(key, value))
-                                 },
-                                 refresh: { dispatch(.refresh) }, dismiss: dismissPanel)
+                                 }, refresh: { dispatch(.refresh) }, dismiss: dismissPanel)
             case let .workflow(kind):
                 workflowPanel(kind, control: control).frame(maxWidth: 510)
                     .transition(panelContentTransition)
-            case .focus:
-                FocusRockerBar(workflow: control.workflow,
-                               editable: control.streaming && !control.menu && canControlPreview && control.recordingStart == nil,
-                               value: control.body.focusBar,
-                               autofocusEnabled: control.streaming && !control.menu && menuTransition.request == nil && canControlPreview,
-                               dispatch: dispatch, magnified: control.opticalMagnifyActive,
-                               loupe: loupeEnabled, toggleLoupe: toggleLocalLoupe)
-                    .transition(panelContentTransition)
-            case .diagnostics:
-                DiagnosticsDrawer(entries: control.logs, url: control.logURL, dismiss: dismissPanel)
-                    .transition(panelContentTransition)
+            default:
+                EmptyView()
             }
         }
-        .cinemaPanel(cornerRadius: active == .focus ? 24 : 22)
+        .cinemaPanel(cornerRadius: 22)
         .animation(reduceMotion ? nil : CinemaMotion.panelMorph, value: active)
+    }
+
+    private var railPanelTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
     }
 
     private var panelContentTransition: AnyTransition {
@@ -1910,6 +2149,7 @@ struct OpticalShowcase {
     }
     private func disconnect() {
         guard canDisconnect else { return }
+        if navigation.workspace == .media { closeMediaPlayback() }
         if opticalRevealAllowed && stage.monitorVisible && navigation.workspace == .camera {
             rememberLiveFrame(displayedControl)
             disconnectingPreview = true
@@ -1976,6 +2216,41 @@ struct OpticalShowcase {
 
     private func showMonitorNotice(_ text: String, kind: GH7MonitorFeedback.Notice = .quick) {
         withAnimation(CinemaMotion.fade) { monitorNotice = (UUID(), text, kind.duration) }
+    }
+
+    private var focusShortcuts: CinemaFocusShortcutPolicy {
+        let ready = wirelessAllowed && wirelessReceiver.connectedPeer == nil && session.cinemaFocusReady &&
+            navigation.workspace == .camera && !bootActive && stageFlightID == nil && !opticalClosing &&
+            menuTransition.request == nil && !showsMenu(displayedControl)
+        return CinemaFocusShortcutPolicy(focus: session.cinemaFocus, usbControllable: ready, aiExpanded: aiAssistant.enabled)
+    }
+
+    private var canStopFocusShortcut: Bool {
+        wirelessAllowed && wirelessReceiver.connectedPeer == nil && session.cinemaFocus.isRacking
+    }
+
+    private func rackFocusShortcut(_ number: Int) {
+        guard CinemaEscapeKeyMonitor.acceptsShortcuts, let slot = focusShortcuts.rackSlot(for: number) else { return }
+        session.enqueue(.focusRack(slot))
+    }
+
+    private func stopFocusShortcut() {
+        guard CinemaEscapeKeyMonitor.acceptsShortcuts, canStopFocusShortcut else { return }
+        session.enqueue(.focusCancelRack)
+    }
+
+    private func handlePriorityEscape() -> Bool {
+        switch focusShortcuts.escapeAction {
+        case .stopRack:
+            guard canStopFocusShortcut else { return false }
+            stopFocusShortcut()
+        case .closeAI:
+            withAnimation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel) {
+                aiAssistant.close()
+            }
+        case nil: return false
+        }
+        return true
     }
 
     private func dismissTopLayer(_ control: ControlDisplay) -> Bool {
@@ -2124,13 +2399,10 @@ struct OpticalShowcase {
 
     private func toggleCleanMonitor() {
         if navigation.workspace != .camera { selectWorkspace(.camera) }
-        if reduceMotion {
-            withAnimation(nil) { _ = state.apply(.clean) }
-            return
-        }
         let id = UUID()
         cleanTransitionID = id
-        withAnimation(CinemaMotion.monitor, completionCriteria: .removed) {
+        let motion = reduceMotion ? CinemaMotion.fade : CinemaMotion.monitor
+        withAnimation(motion, completionCriteria: .removed) {
             _ = state.apply(.clean)
         } completion: {
             if cleanTransitionID == id { cleanTransitionID = nil }

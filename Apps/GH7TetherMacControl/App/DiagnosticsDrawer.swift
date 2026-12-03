@@ -3,6 +3,8 @@ import GH7MacControlKit
 import SwiftUI
 
 struct DiagnosticsDrawer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var copied: UUID?
     let entries: [GH7ControlLogEntry]
     let url: URL?
     let dismiss: () -> Void
@@ -13,10 +15,15 @@ struct DiagnosticsDrawer: View {
             HStack {
                 Label("会话日志", systemImage: "terminal").font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Button("复制日志路径", systemImage: "doc.on.doc") {
+                Button {
                     guard let url else { return }
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(url.path, forType: .string)
+                    if NSPasteboard.general.setString(url.path, forType: .string) { copied = UUID() }
+                } label: {
+                    Label(copied == nil ? "复制日志路径" : "已复制",
+                          systemImage: copied == nil ? "doc.on.doc" : "checkmark")
+                        .foregroundStyle(copied == nil ? CinemaColor.ink : CinemaColor.green)
+                        .contentTransition(.opacity)
                 }
                 .buttonStyle(CinemaButtonStyle())
                 .font(.system(size: 11))
@@ -43,6 +50,13 @@ struct DiagnosticsDrawer: View {
         }
         .frame(maxWidth: 1_180)
         .frame(height: 160)
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: copied != nil)
+        .task(id: copied) {
+            guard let id = copied else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            if copied == id { copied = nil }
+        }
+        .onChange(of: url) { copied = nil }
     }
 }
 
@@ -79,6 +93,8 @@ private struct DiagnosticRows: View, Equatable {
 }
 
 struct CinemaSettingsStage: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsDiagnostics = false
     let control: ControlDisplay
     let clean: Bool
     let canDisconnect: Bool
@@ -101,14 +117,20 @@ struct CinemaSettingsStage: View {
                     title("本地回看缓存", icon: "film")
                     Toggle("退出自动清空", isOn: $autoClearProxyOnExit)
                         .toggleStyle(.switch).font(.system(size: 12))
-                    row("占用空间", ByteCountFormatter.string(fromByteCount: proxyBytes, countStyle: .file))
+                    row("占用空间", ByteCountFormatter.string(fromByteCount: proxyBytes, countStyle: .file),
+                        transition: reduceMotion ? .opacity : .numericText(value: Double(proxyBytes)))
                     Button("立即清空缓存", systemImage: "trash", action: clearProxy)
                         .buttonStyle(CinemaButtonStyle()).foregroundStyle(CinemaColor.red)
                         .disabled(proxyBytes == 0)
-                }.modifier(SettingsCard())
-                DiagnosticsDrawer(entries: control.logs, url: control.logURL, dismiss: {}, embedded: true)
-                    .padding(.vertical, 8)
-                    .cinemaPanel(cornerRadius: 12)
+                }
+                .modifier(SettingsCard())
+                .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: proxyBytes)
+                DisclosureGroup("高级 · 开发者诊断", isExpanded: $showsDiagnostics) {
+                    DiagnosticsDrawer(entries: control.logs, url: control.logURL, dismiss: {}, embedded: true)
+                        .padding(.top, 10)
+                }
+                .modifier(SettingsCard())
+                .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel, value: showsDiagnostics)
             }
             .padding(19)
         }
@@ -186,11 +208,13 @@ struct CinemaSettingsStage: View {
             .padding(.bottom, 3)
     }
 
-    private func row(_ label: String, _ value: String, color: Color = CinemaColor.ink) -> some View {
+    private func row(_ label: String, _ value: String, color: Color = CinemaColor.ink,
+                     transition: ContentTransition = .identity) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text(label).foregroundStyle(CinemaColor.muted).fixedSize()
             Spacer(minLength: 4)
-            Text(value.isEmpty ? "—" : value).foregroundStyle(color).multilineTextAlignment(.trailing).textSelection(.enabled)
+            Text(value.isEmpty ? "—" : value).foregroundStyle(color).multilineTextAlignment(.trailing)
+                .contentTransition(transition).textSelection(.enabled)
         }
         .font(.system(size: 11, weight: .medium, design: .monospaced))
         .padding(.vertical, 4)

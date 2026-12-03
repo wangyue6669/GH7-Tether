@@ -98,10 +98,43 @@ final class CinemaStageTests: XCTestCase {
         XCTAssertTrue(CinemaStandbyConnection.rows(usbPresent: false, peers: []).isEmpty)
         let withWired = CinemaStandbyConnection.rows(usbPresent: true, peers: [peer])
         XCTAssertEqual(withWired.map(\.transport), [.usb, .wifi])
-        XCTAssertEqual(withWired.map(\.name), ["DC-GH7", "DC-GH7"])
+        XCTAssertEqual(withWired.map(\.name), ["相机", "DC-GH7"])
         let wirelessOnly = CinemaStandbyConnection.rows(usbPresent: false, peers: [peer])
         XCTAssertEqual(wirelessOnly.map(\.transport), [.wifi])
         XCTAssertEqual(wirelessOnly.first?.peerID, peer.id)
+    }
+
+    func testIdleBrandingHasNoModelAndConnectionPromptWaitsForIdentity() {
+        let idle = ControlDisplay.empty
+        XCTAssertNil(idle.detectedModel)
+        XCTAssertNil(CinemaCameraIdentity.modelLabel("  "))
+        XCTAssertEqual(CinemaCapsulePrompt.connect.title, "连接")
+        XCTAssertEqual(CinemaCapsulePrompt.connecting(model: nil).title, "正在连接相机…")
+        XCTAssertEqual(CinemaCapsulePrompt.connecting(model: " ").title, "正在连接相机…")
+        XCTAssertEqual(CinemaStandbyLayout.connectOffset(unit: 2), 50)
+
+        let peer = GH7WirelessPeer(name: "MacBook")
+        XCTAssertEqual(CinemaStandbyConnection.rows(usbPresent: false, peers: [peer]).first?.name, "相机")
+    }
+
+    func testUSBCapsuleUsesCameraModelAndFallsBackWhenUnknown() {
+        XCTAssertEqual(CinemaStandbyConnection.rows(usbPresent: true, usbProductName: "Panasonic LUMIX DC-GH7",
+                                                    peers: []).map(\.name), ["DC-GH7"])
+        XCTAssertEqual(CinemaStandbyConnection.rows(usbPresent: true, usbProductName: "LUMIX",
+                                                    peers: []).map(\.name), ["相机"])
+        XCTAssertEqual(CinemaStandbyConnection.rows(usbPresent: true, peers: []).map(\.name), ["相机"])
+        XCTAssertTrue(CinemaStandbyConnection.rows(usbPresent: false, usbProductName: "DC-GH7", peers: []).isEmpty)
+    }
+
+    func testDetectedModelsPassThroughToTheHUDAndConnectingLabel() {
+        for model in ["DC-GH7", "DC-G9M2", "DC-S5M2"] {
+            var display = ControlDisplay.empty
+            display.model = model
+            XCTAssertEqual(display.detectedModel, model)
+            XCTAssertEqual(CinemaCapsulePrompt.connecting(model: display.detectedModel).title, "正在连接 \(model)…")
+            let peer = GH7WirelessPeer(name: "MacBook", cameraModel: model)
+            XCTAssertEqual(CinemaStandbyConnection.rows(usbPresent: false, peers: [peer]).first?.name, model)
+        }
     }
 
     func testWirelessReceiverHostDisplayDoesNotExposeDisconnect() {

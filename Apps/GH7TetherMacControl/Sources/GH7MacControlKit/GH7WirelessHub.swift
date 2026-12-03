@@ -374,8 +374,8 @@ private final class GH7WirelessLink {
             onReady?()
             receiveNext()
             pump()
-        case .failed(let error):
-            close(error: "无线连接失败（\(error.localizedDescription)）。")
+        case .failed:
+            close(error: "无法连接无线主机，请检查网络后重试。")
         case .cancelled:
             close()
         default:
@@ -388,8 +388,8 @@ private final class GH7WirelessLink {
         connection.send(content: bytes, completion: .contentProcessed { [weak self] error in
             Task { @MainActor [weak self] in
                 guard let self, !self.closed else { return }
-                if let error {
-                    self.close(error: "无线发送失败（\(error.localizedDescription)）。")
+                if error != nil {
+                    self.close(error: "无线连接已中断，请重新连接。")
                 } else {
                     self.pending.didSend()
                     self.pump()
@@ -409,8 +409,8 @@ private final class GH7WirelessLink {
                             self.handle(packet)
                         }
                     }
-                    if let error {
-                        self.close(error: "无线接收失败（\(error.localizedDescription)）。")
+                    if error != nil {
+                        self.close(error: "无线连接已中断，请重新连接。")
                     } else if finished {
                         self.close()
                     } else {
@@ -480,7 +480,7 @@ public final class GH7WirelessTransmitter: ObservableObject {
 
     deinit { listener?.cancel() }
 
-    public func start(name: String, cameraModel: String = "DC-GH7", format: String? = nil) {
+    public func start(name: String, cameraModel: String? = nil, format: String? = nil) {
         guard !offline, listener == nil else { return }
         let localName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let identity = GH7WirelessHello(role: .transmitter,
@@ -507,7 +507,7 @@ public final class GH7WirelessTransmitter: ObservableObject {
             GH7WirelessHub.startedListener()
             service.start(queue: .global(qos: .userInitiated))
         } catch {
-            lastError = "无线发射启动失败（\(error.localizedDescription)）。"
+            lastError = "无法启动无线发射，请检查网络设置。"
         }
     }
 
@@ -574,11 +574,11 @@ public final class GH7WirelessTransmitter: ObservableObject {
         guard serviceID == service else { return }
         switch state {
         case .ready: lastError = nil
-        case .failed(let error):
+        case .failed:
             stop()
-            lastError = "无线发射不可用（\(error.localizedDescription)）。"
-        case .waiting(let error):
-            lastError = "无线发射正在等待局域网（\(error.localizedDescription)）。"
+            lastError = "无线发射暂不可用，请检查网络设置。"
+        case .waiting:
+            lastError = "请连接网络并允许本地网络访问。"
         case .cancelled:
             stop()
         default: break
@@ -863,11 +863,11 @@ public final class GH7WirelessReceiver: ObservableObject {
         guard browserID == browser else { return }
         switch state {
         case .ready: lastError = nil
-        case .failed(let error):
+        case .failed:
             stopDiscovery()
-            lastError = "无法发现无线主机（\(error.localizedDescription)）。"
-        case .waiting(let error):
-            lastError = "等待局域网权限或网络连接（\(error.localizedDescription)）。"
+            lastError = "无法查找无线主机，请检查网络设置。"
+        case .waiting:
+            lastError = "请连接网络并允许本地网络访问。"
         case .cancelled:
             stopDiscovery()
         default: break

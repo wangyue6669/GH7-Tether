@@ -45,11 +45,13 @@ import SwiftUI
 }
 
 struct MacControlApp: App {
+    static let windowTitle = "LUMIX Control"
+
     @NSApplicationDelegateAdaptor(ControlWindowLifecycle.self) private var lifecycle
     @State private var monitorWindowVisible = true
 
     var body: some Scene {
-        Window("GH7 控制台", id: "control") {
+        Window(Self.windowTitle, id: "control") {
             ControlView(session: lifecycle.session, offline: CommandLine.arguments.contains("--offline") ||
                     ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] == "1",
                         bootReplay: lifecycle.bootReplay.eraseToAnyPublisher(),
@@ -63,6 +65,91 @@ struct MacControlApp: App {
                 ReplayBootItem(session: lifecycle.session) { lifecycle.bootReplay.send(()) }
                 SafeDisconnectItem(session: lifecycle.session)
             }
+            CinemaFocusCommands()
+        }
+        Settings {
+            AISettingsView(offline: CommandLine.arguments.contains("--offline") ||
+                ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] == "1")
+                .navigationTitle("LUMIX Control 设置")
+                .preferredColorScheme(.dark)
+        }
+    }
+}
+
+@MainActor struct CinemaFocusCommandContext {
+    let rackNumbers: Set<Int>
+    let canStop: Bool
+    let rack: (Int) -> Void
+    let stop: () -> Void
+}
+
+private struct CinemaFocusCommandsKey: FocusedValueKey {
+    typealias Value = CinemaFocusCommandContext
+}
+
+extension FocusedValues {
+    var cinemaFocusCommands: CinemaFocusCommandContext? {
+        get { self[CinemaFocusCommandsKey.self] }
+        set { self[CinemaFocusCommandsKey.self] = newValue }
+    }
+}
+
+private struct CinemaFocusCommands: Commands {
+    @FocusedValue(\.cinemaFocusCommands) private var context
+
+    var body: some Commands {
+        CommandMenu("跟焦") {
+            ForEach(Array(GH7FocusBookmarkSlot.allCases.enumerated()), id: \.element) { index, slot in
+                let number = index + 1
+                Button("移焦至 \(slot.rawValue) 点") { context?.rack(number) }
+                    .keyboardShortcut(KeyEquivalent(Character(String(number))), modifiers: .command)
+                    .disabled(context?.rackNumbers.contains(number) != true)
+            }
+            Divider()
+            Button("停止移焦") { context?.stop() }
+                .keyboardShortcut(.escape, modifiers: [])
+                .disabled(context?.canStop != true)
+        }
+    }
+}
+
+/// Keep priority Escape available while any control in the monitor window has focus.
+struct CinemaEscapeKeyMonitor: NSViewRepresentable {
+    let handle: () -> Bool
+
+    static var acceptsShortcuts: Bool {
+        guard NSApp.modalWindow == nil, let window = NSApp.keyWindow, window.attachedSheet == nil else { return false }
+        return !(window.firstResponder is NSTextInputClient || window.firstResponder is NSTextField)
+    }
+
+    func makeNSView(context: Context) -> KeyView { KeyView() }
+
+    func updateNSView(_ view: KeyView, context: Context) { view.handle = handle }
+
+    static func dismantleNSView(_ view: KeyView, coordinator: Void) { view.stopMonitoring() }
+
+    final class KeyView: NSView {
+        var handle: () -> Bool = { false }
+        private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopMonitoring()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let window = self.window, window === event.window, window.isKeyWindow,
+                      event.keyCode == 53,
+                      event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+                      !event.isARepeat, CinemaEscapeKeyMonitor.acceptsShortcuts else { return event }
+                return self.handle() ? nil : event
+            }
+        }
+
+        func stopMonitoring() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
         }
     }
 }
@@ -71,7 +158,7 @@ private struct SafeDisconnectItem: View {
     @ObservedObject var session: GH7MacControlSession
 
     var body: some View {
-        Button("安全断开 GH7") { session.disconnect() }
+        Button("安全断开相机") { session.disconnect() }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(session.phase == .disconnected || session.phase == .disconnecting)
     }

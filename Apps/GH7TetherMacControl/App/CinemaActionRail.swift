@@ -22,6 +22,9 @@ struct CinemaActionRail: View {
     var canControlCamera = true
     var canToggleMenu = true
     var canMagnify = false
+    var aiEnabled = false
+    var canToggleAI = false
+    var toggleAI: () -> Void = {}
     @State private var arrived = false
 
     private var visible: Bool { arrived || !animateEntrance }
@@ -38,6 +41,7 @@ struct CinemaActionRail: View {
                         .foregroundStyle(state.guide != .off || state.panel == .workflow(.guides)
                             ? CinemaColor.cinemaBlue : CinemaColor.ink)
                 }
+                .background { anchor(.guides) }
                 pressKey("单次对焦（A）", hint: "短按单次对焦，长按或右键展开或收起对焦栏",
                          panelName: "对焦栏", selected: false, panelOpen: state.panel == .focus,
                          ringColor: CinemaColor.cinemaBlue, toggle: { shortcut(.afOneshot) }, open: openFocus) {
@@ -66,20 +70,28 @@ struct CinemaActionRail: View {
                          ringColor: peakingColor.color, toggle: { shortcut(.peaking) }, open: openPeaking) {
                     CinemaPeakingMark(active: peaking, color: peakingColor.color)
                 }
-                key(control.menu ? "关闭菜单（M）" : "打开菜单（M）",
-                    selected: menuTransitioningTo ?? control.menu, action: { shortcut(.menu) }) {
-                    Image(systemName: "list.bullet.rectangle").font(.system(size: 20, weight: .medium))
-                }
-                .background {
-                    GeometryReader { proxy in
-                        let frame = proxy.frame(in: .named("cinemaMonitorRow"))
-                        Color.clear.preference(key: MenuOutletPreference.self, value: CGPoint(x: frame.midX, y: frame.midY))
+                .background { anchor(.peaking) }
+                if control.cameraMenuSupported {
+                    key(control.menu ? "关闭菜单（M）" : "打开菜单（M）",
+                        selected: menuTransitioningTo ?? control.menu, action: { shortcut(.menu) }) {
+                        Image(systemName: "list.bullet.rectangle").font(.system(size: 20, weight: .medium))
                     }
+                    .background {
+                        GeometryReader { proxy in
+                            let frame = proxy.frame(in: .named("cinemaMonitorRow"))
+                            Color.clear.preference(key: MenuOutletPreference.self, value: CGPoint(x: frame.midX, y: frame.midY))
+                        }
+                    }
+                    .disabled(!canToggleMenu)
+                    .help("机身菜单")
                 }
-                .opacity(control.cameraMenuSupported ? 1 : 0.45)
-                .disabled(!canToggleMenu)
-                .help(control.cameraMenuSupported ? "机身菜单" : GH7MacControlSession.flowMenuNotice)
-                .accessibilityHint(control.cameraMenuSupported ? "" : GH7MacControlSession.flowMenuNotice)
+                key("AI 副导（⌘⇧A）", selected: aiEnabled, height: 28, action: toggleAI) {
+                    Label("AI", systemImage: "sparkle")
+                        .font(.system(size: 11, weight: .semibold))
+                        .labelStyle(.titleAndIcon)
+                }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(!canToggleAI)
             }
         }
         .padding(.vertical, 14)
@@ -105,6 +117,7 @@ struct CinemaActionRail: View {
                 Circle().fill(.black.opacity(0.40))
                 Circle().strokeBorder(.white.opacity(0.96), lineWidth: 2)
                     .shadow(color: CinemaColor.red.opacity(absorbed ? 0.8 : 0), radius: 7)
+                    .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.record, value: absorbed)
                 if stageHero != nil {
                     Color.clear.frame(width: size, height: size)
                         .stageHeroAnchor(CinemaConnectionHero.record.rawValue, in: stageHero)
@@ -142,10 +155,17 @@ struct CinemaActionRail: View {
         .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.stage, value: visible)
     }
 
-    private func key(_ title: String, selected: Bool = false, action: @escaping () -> Void,
+    private func anchor(_ anchor: CinemaRailPanelAnchor) -> some View {
+        GeometryReader { proxy in
+            let frame = proxy.frame(in: .named("cinemaMonitorRow"))
+            Color.clear.preference(key: CinemaRailAnchorPreference.self, value: [anchor: frame.midY])
+        }
+    }
+
+    private func key(_ title: String, selected: Bool = false, height: CGFloat = 40, action: @escaping () -> Void,
                      @ViewBuilder content: () -> some View) -> some View {
         Button(action: action) {
-            content().frame(width: 46, height: 40)
+            content().frame(width: 46, height: height)
                 .foregroundStyle(selected ? CinemaColor.cinemaBlue : CinemaColor.ink)
                 .background(selected ? CinemaColor.cinemaBlueSurface : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
@@ -158,6 +178,14 @@ struct CinemaActionRail: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(title)
+    }
+}
+
+struct CinemaRailAnchorPreference: PreferenceKey {
+    static let defaultValue: [CinemaRailPanelAnchor: CGFloat] = [:]
+
+    static func reduce(value: inout [CinemaRailPanelAnchor: CGFloat], nextValue: () -> [CinemaRailPanelAnchor: CGFloat]) {
+        value.merge(nextValue()) { _, newest in newest }
     }
 }
 

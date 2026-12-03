@@ -308,7 +308,7 @@ struct WirelessCameraSnapshot: Codable, Sendable {
     func display(frame: CGImage?, peer: GH7WirelessPeer) -> ControlDisplay {
         var control = ControlDisplay.empty
         control.phase = .streaming
-        control.model = model ?? "DC-GH7"
+        control.model = model
         control.firmware = firmware
         control.frame = frame
         control.fps = fps
@@ -338,7 +338,7 @@ struct WirelessCameraSnapshot: Codable, Sendable {
         control.switchingQuality = switchingQuality ?? false
         control.recordingStart = recordingStart
         control.videoShutterMode = videoShutterMode
-        control.error = error
+        control.error = error.map { GH7UserNotice.plain($0, fallback: "无线连接暂不可用，请检查网络后重试。") }
         return control
     }
 }

@@ -28,6 +28,7 @@ enum CinemaMonitorWidth {
 struct ControlDisplay {
     var phase = GH7ControlPhase.disconnected
     var model: String?
+    var detectedModel: String? { CinemaCameraIdentity.modelLabel(model) }
     var firmware: String?
     var frame: CGImage?
     var fps = 0.0
@@ -54,6 +55,7 @@ struct ControlDisplay {
     var body = GH7BodyState()
     var menu = false
     var workflow: GH7WorkflowSnapshot?
+    var cinemaFocus = GH7CinemaFocusState()
     var opticalFocus: GH7OpticalFocusState?
     var opticalMagnifyActive = false
     var opticalMagnifySupported = false
@@ -104,6 +106,7 @@ struct ControlDisplay {
         body = session.bodyState
         menu = session.menuIsOpen
         workflow = session.workflowSnapshot
+        cinemaFocus = session.cinemaFocus
         opticalFocus = session.opticalFocus
         opticalMagnifyActive = session.opticalMagnifyActive
         opticalMagnifySupported = true
@@ -262,7 +265,23 @@ enum CinemaGuide: Int, CaseIterable {
 }
 
 enum CinemaPanel: Equatable {
-    case dial(CinemaParameter), focus, peaking, diagnostics, recordingFormat, workflow(GH7WorkflowDrawer)
+    case dial(CinemaParameter), focus, peaking, recordingFormat, workflow(GH7WorkflowDrawer)
+}
+
+enum CinemaRailPanelAnchor: Hashable {
+    case guides, peaking
+
+    var alignsTop: Bool { self == .guides }
+}
+
+extension CinemaPanel {
+    var railAnchor: CinemaRailPanelAnchor? {
+        switch self {
+        case .workflow(.guides): return .guides
+        case .peaking: return .peaking
+        default: return nil
+        }
+    }
 }
 
 enum CinemaShortcut: Equatable {
@@ -338,7 +357,7 @@ struct CinemaInteraction {
     }
 
     mutating func disconnect() {
-        if panel != .diagnostics { panel = nil }
+        panel = nil
     }
 }
 
@@ -384,7 +403,7 @@ enum CinemaPreviewPress {
     }
 }
 
-struct CinemaRecordingSelection {
+struct CinemaRecordingSelection: Equatable {
     var resolution: GH7RecordingResolution?
     var rateRaw: UInt32?
 
@@ -414,5 +433,32 @@ struct CinemaRecordingSelection {
         if reset || !rates.contains(where: { $0 == rateRaw }) {
             rateRaw = catalog.current.map(\.rateRaw).flatMap { rates.contains($0) ? $0 : nil } ?? rates.first
         }
+    }
+}
+
+struct CinemaFocusShortcutPolicy {
+    enum EscapeAction: Equatable { case stopRack, closeAI }
+
+    let focus: GH7CinemaFocusState
+    let usbControllable: Bool
+    let aiExpanded: Bool
+
+    func rackSlot(for number: Int) -> GH7FocusBookmarkSlot? {
+        guard usbControllable, focus.isManualFocusMode,
+              (1...GH7FocusBookmarkSlot.allCases.count).contains(number) else { return nil }
+        let slot = GH7FocusBookmarkSlot.allCases[number - 1]
+        return focus.visibleBookmarkSlots.contains(slot) && focus.bookmarks[slot] != nil ? slot : nil
+    }
+
+    var escapeAction: EscapeAction? {
+        if focus.isRacking { return .stopRack }
+        return aiExpanded ? .closeAI : nil
+    }
+}
+
+
+enum CinemaCardPagination {
+    static func automaticTrigger(filter: GH7CardMediaFilter, objectCount: Int) -> Int? {
+        filter == .all ? objectCount : nil
     }
 }

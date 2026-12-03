@@ -45,9 +45,18 @@ final class WorkflowPresentationTests: XCTestCase {
         let phases = try XCTUnwrap(target["buildPhases"] as? [String])
         let resources = try XCTUnwrap(phases.compactMap { objects[$0] }.first { $0["isa"] as? String == "PBXResourcesBuildPhase" })
         let files = try XCTUnwrap(resources["files"] as? [String])
-        let copied = files.compactMap { objects[$0]?["fileRef"] as? String }
-            .compactMap { objects[$0]?["path"] as? String }
-        XCTAssertEqual(copied.filter { $0 == "Config/AppIcon.icns" }.count, 1)
+        let mainGroup = try XCTUnwrap(objects.values.first { $0["isa"] as? String == "PBXProject" }?["mainGroup"] as? String)
+        let resourceReferences = Set(files.compactMap { objects[$0]?["fileRef"] as? String })
+        func resourcePaths(_ id: String, prefix: String = "") -> [String] {
+            guard let object = objects[id] else { return [] }
+            let path = object["path"] as? String ?? ""
+            let resolved = [prefix, path].filter { !$0.isEmpty }.joined(separator: "/")
+            if let children = object["children"] as? [String] {
+                return children.flatMap { resourcePaths($0, prefix: resolved) }
+            }
+            return resourceReferences.contains(id) ? [resolved] : []
+        }
+        XCTAssertEqual(resourcePaths(mainGroup).filter { $0 == "Config/AppIcon.icns" }.count, 1)
         let icon = try Data(contentsOf: appRoot.appendingPathComponent("Config/AppIcon.icns"))
         XCTAssertGreaterThan(icon.count, 8)
         XCTAssertEqual(icon.prefix(4), Data("icns".utf8))

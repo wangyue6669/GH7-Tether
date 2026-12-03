@@ -3,19 +3,18 @@ import CoreText
 import SwiftUI
 
 struct CinemaBootSplashView: View {
-    @Environment(\.capturesStageHeroFrames) private var capturesStageHeroFrames
     let frame: CinemaBootFrame
     var stageHero: Namespace.ID?
     var holdsOnStage = false
     var showsJewel = true
-
     init(progress: Double, motion: CinemaBootMotion = .cinematic, stageHero: Namespace.ID? = nil,
          holdsOnStage: Bool = false, showsJewel: Bool = true) {
         self.init(frame: CinemaBootFrame(progress: progress, motion: motion),
                   stageHero: stageHero, holdsOnStage: holdsOnStage, showsJewel: showsJewel)
     }
 
-    init(frame: CinemaBootFrame, stageHero: Namespace.ID? = nil, holdsOnStage: Bool = false, showsJewel: Bool = true) {
+    init(frame: CinemaBootFrame, stageHero: Namespace.ID? = nil, holdsOnStage: Bool = false,
+         showsJewel: Bool = true) {
         self.frame = frame
         self.stageHero = stageHero
         self.holdsOnStage = holdsOnStage
@@ -54,23 +53,9 @@ struct CinemaBootSplashView: View {
                         .init(color: .clear, location: 1)
                     ], startPoint: .leading, endPoint: .trailing))
                     .frame(width: 168 * frame.rule * unit, height: unit)
-                    .position(x: cx, y: cy + 16 * unit)
+                    .position(x: cx, y: cy + CinemaStandbyLayout.ruleOffset * unit)
                     .opacity(frame.motion == .reduced ? frame.wordmark : 1)
 
-                HStack(spacing: 0) {
-                    if capturesStageHeroFrames {
-                        Text("DC-GH7").stageHeroAnchor(CinemaConnectionHero.camera.rawValue, in: stageHero)
-                    } else {
-                        Text("DC-GH7")
-                    }
-                    Text(verbatim: "  ·  CINEMA TETHER")
-                }
-                    .font(.system(size: 10.5 * unit, weight: .medium, design: .monospaced))
-                    .tracking(2.75 * unit)
-                    .foregroundStyle(BootPalette.caption)
-                    .fixedSize()
-                    .position(x: cx, y: cy + 33 * unit)
-                    .opacity(frame.caption)
             }
             .compositingGroup()
             .opacity(holdsOnStage ? 1 : frame.curtain)

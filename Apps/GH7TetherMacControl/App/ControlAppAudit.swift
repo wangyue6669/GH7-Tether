@@ -20,6 +20,7 @@ import SwiftUI
               rights["com.apple.security.network.server"] as? Bool == true,
               rights["com.apple.security.network.client"] as? Bool == true,
               Bundle.main.object(forInfoDictionaryKey: "NSBonjourServices") as? [String] == ["_gh7tether._tcp"],
+              Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == MacControlApp.windowTitle,
               Bundle.main.object(forInfoDictionaryKey: "NSLocalNetworkUsageDescription") as? String != nil,
               let flags = values[kSecCodeInfoFlags as String] as? NSNumber, flags.uint32Value & 0x10000 != 0,
               Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") as? String != nil else {
@@ -38,9 +39,10 @@ import SwiftUI
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let counters = GH7MacControlSession.offlineCounters
         let network = GH7WirelessHub.offlineCounters
+        let ai = GH7AIAudit.snapshot
         let standbyUSBScans = MacStandbyUSBProbe.scans
         let displayWakeLocks = CinemaDisplayWakeLock.activeCount
-        guard displayWakeLocks == 0, standbyUSBScans == 0, session.phase == .disconnected,
+        guard ai.requests == 0, ai.keychainAccesses == 0, displayWakeLocks == 0, standbyUSBScans == 0, session.phase == .disconnected,
               session.canExit, session.logURL == nil, session.frame == nil,
               counters.transportInstances == 0, counters.hardwareRequests == 0,
               GH7MacControlSession.offlineBrowserInstances == 0,
@@ -55,6 +57,7 @@ import SwiftUI
         let report: [String: Any] = [
             "origin": "OFFLINE_SIGNED_STARTUP_AUDIT",
             "bundleID": Bundle.main.bundleIdentifier ?? "",
+            "displayName": Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "",
             "signatureGatePassed": true,
             "temporaryExceptionEntitlements": rights.keys.filter { $0.hasPrefix("com.apple.security.temporary-exception.") }.sorted(),
             "displayWakeLocks": displayWakeLocks,
@@ -64,6 +67,8 @@ import SwiftUI
             "hardwareRequests": counters.hardwareRequests + standbyUSBScans,
             "standbyUSBScans": standbyUSBScans,
             "networkEntitlements": true,
+            "aiNetworkRequests": ai.requests,
+            "aiKeychainAccesses": ai.keychainAccesses,
             "networkListeners": network.listenerStarts,
             "networkBrowsers": network.browserStarts,
             "networkConnections": network.connectionStarts,

@@ -31,6 +31,6 @@ built="$(swift build --build-system native --disable-sandbox --package-path "$re
 mkdir -p "$app/Contents/MacOS" /private/tmp/GH7TetherMacControl/flow-playback-probe
 cp "$repo_tool/Info.plist" "$app/Contents/Info.plist"
 cp "$built" "$app/Contents/MacOS/GH7FlowPlaybackProbe"
-codesign --force --sign "${CODESIGN_IDENTITY:--}" --timestamp=none --options runtime --entitlements "$repo_tool/FlowPlaybackProbe.entitlements" "$app"
+codesign --force --sign 2DE75E0C366EB7C45E72404C9882BB03E111A5B0 --timestamp=none --options runtime --entitlements "$repo_tool/FlowPlaybackProbe.entitlements" "$app"
 codesign --verify --deep --strict "$app"
 printf '%s\n' "$app/Contents/MacOS/GH7FlowPlaybackProbe"

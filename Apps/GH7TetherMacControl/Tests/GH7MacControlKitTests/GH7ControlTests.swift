@@ -228,7 +228,7 @@ final class GH7ControlProtocolTests: XCTestCase {
     }
 }
 
-@MainActor private final class SessionMock: GH7ControlTransport, GH7MacFlowEventSource {
+@MainActor final class SessionMock: GH7ControlTransport, GH7MacFlowEventSource {
     struct Call {
         let request: GH7CommandRecipe
         let at: Double
@@ -247,7 +247,13 @@ final class GH7ControlProtocolTests: XCTestCase {
     var heldClose: CheckedContinuation<Void, Never>?
     var closeCalls = 0
     var openCalls = 0
+    var echoesISOAdjustments = false
+    private var adjustedISO: UInt32?
     var movieCapturePayload: Data?
+    var cinemaFocusMode: UInt16?
+    var cinemaFocusResponse: UInt16 = 0x2001
+    var holdCinemaFocus = false
+    var heldCinemaFocus: CheckedContinuation<Void, Never>?
     var statusOverride: Data?
     var batteryPayload = Data()
     var batteryCode: UInt16 = 0x2001
@@ -301,6 +307,8 @@ final class GH7ControlProtocolTests: XCTestCase {
     var failOpen = false
     var busyFramesAfterCapture = 0
     var cardFixture = false
+    var cardPayloads: [UInt32: Data] = [:]
+    var cardRAWPhoto = false
     var refuseStandardBlocks = false
     var holdCardBlock = false
     var heldCardBlock: CheckedContinuation<Void, Never>?
@@ -346,11 +354,20 @@ final class GH7ControlProtocolTests: XCTestCase {
         case 0x1007 where cardFixture:
             data = cardIDList(recipe.parameters[0] == .max ? [21, 20] : [recipe.parameters[0] == 0x10001 ? 20 : 21])
         case 0x1008 where cardFixture:
-            data = cardObjectInfo(handle: recipe.parameters[0], size: cardSize)
+            let handle = recipe.parameters[0]
+            data = cardObjectInfo(handle: handle, size: cardPayloads[handle].map { UInt32($0.count) } ?? cardSize,
+                                  raw: cardRAWPhoto && handle == 20)
         case 0x101b where cardFixture, 0x9112 where cardFixture:
             if holdCardBlock { await withCheckedContinuation { heldCardBlock = $0 } }
             code = recipe.opcode == 0x101b && refuseStandardBlocks ? 0x2005 : 0x2001
-            data = code == 0x2001 ? Data(repeating: 0x41, count: Int(recipe.parameters.last!)) : Data()
+            let count = Int(recipe.parameters.last!)
+            if code == 0x2001, let bytes = cardPayloads[recipe.parameters[0]] {
+                let offset = UInt64(recipe.parameters[1]) |
+                    (recipe.opcode == 0x9112 ? UInt64(recipe.parameters[2]) << 32 : 0)
+                data = offset < UInt64(bytes.count) ? Data(bytes.dropFirst(Int(offset)).prefix(count)) : Data()
+            } else {
+                data = code == 0x2001 ? Data(repeating: 0x41, count: count) : Data()
+            }
         case 0x1001: data = identity
         case 0x9706:
             frames += 1
@@ -382,6 +399,24 @@ final class GH7ControlProtocolTests: XCTestCase {
                 }
             }
             code = monitorOnResponse
+            data = Data()
+        case 0x9403 where echoesISOAdjustments && recipe.parameters == [GH7ControlParameter.iso.rawValue]:
+            adjustedISO = try recipe.outData.map { try PTPCodec.uint32($0, at: 8) }
+            data = Data()
+        case 0x9402 where recipe == GH7ControlCommandBuilder.read(.iso) && adjustedISO != nil:
+            var payload = Data()
+            PTPCodec.append(adjustedISO!, to: &payload)
+            data = try PTPCodec.tlv(tag: GH7ControlParameter.iso.rawValue, value: payload)
+        case 0x9402 where recipe.parameters == [0x02000070] && cinemaFocusMode != nil:
+            var bytes = Data()
+            PTPCodec.append(cinemaFocusMode ?? 4, to: &bytes)
+            data = try PTPCodec.tlv(tag: 0x02000071, value: bytes)
+        case 0x9416 where recipe.parameters == [0x03010031] || recipe.parameters == [0x03010032]:
+            if holdCinemaFocus {
+                holdCinemaFocus = false
+                await withCheckedContinuation { heldCinemaFocus = $0 }
+            }
+            code = cinemaFocusResponse
             data = Data()
         case 0x9402 where ![0x02000020, 0x02000030, 0x02000040, 0x02000050].contains(recipe.parameters.first ?? 0):
             code = 0x2005
@@ -531,6 +566,10 @@ final class GH7ControlProtocolTests: XCTestCase {
         heldFrame?.resume()
         heldFrame = nil
     }
+    func releaseCinemaFocus() {
+        heldCinemaFocus?.resume()
+        heldCinemaFocus = nil
+    }
     func releaseClose() {
         heldClose?.resume()
         heldClose = nil
@@ -538,12 +577,17 @@ final class GH7ControlProtocolTests: XCTestCase {
 }
 
 @MainActor final class GH7ControlSessionTests: XCTestCase {
-    private func setup(_ mock: SessionMock) -> (GH7MacControlSession, URL) {
+    private func setup(_ mock: SessionMock, preferences: GH7CinemaFocusPreferences? = nil) -> (GH7MacControlSession, URL) {
+        let suite = "GH7ControlSessionTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("gh7-control-test-\(UUID())")
         let playback = GH7FlowPlayback(legacyLibraryDirectory: output.appendingPathComponent("clips"))
         return (GH7MacControlSession(makeTransport: { mock }, logRoot: { output },
                                      cardCacheRoot: { output.appendingPathComponent("cache") },
-                                     flowPlayback: playback, now: { mock.time }, sleep: { await mock.wait($0) }), output)
+                                     flowPlayback: playback,
+                                     cinemaFocusPreferences: preferences ?? GH7CinemaFocusPreferences(defaults: defaults),
+                                     now: { mock.time }, sleep: { await mock.wait($0) }), output)
     }
 
     private func until(_ description: String, condition: () -> Bool) async throws {
@@ -869,8 +913,8 @@ final class GH7ControlProtocolTests: XCTestCase {
         session.connect()
         try await until("取景就绪") { session.phase == .streaming }
         session.enqueue(.capturePhoto)
-        try await until("拍照拒绝") { session.lastError?.contains("0x200F") == true || session.canExit }
-        XCTAssertTrue(session.lastError?.contains("取景保持正常") == true)
+        try await until("拍照拒绝") { session.lastError == GH7UserNotice.rejected(0x200f) || session.canExit }
+        XCTAssertTrue(session.lastError == GH7UserNotice.unavailable)
         XCTAssertEqual(session.phase, .streaming)
         XCTAssertEqual(mock.closeCalls, 0)
         guard session.phase == .streaming else { return }
@@ -878,7 +922,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         let framesAfterRejection = mock.frames
         try await until("拒绝后继续取帧") { mock.frames > framesAfterRejection || session.canExit }
         XCTAssertGreaterThan(mock.frames, framesAfterRejection)
-        XCTAssertTrue(session.lastError?.contains("0x200F") == true)
+        XCTAssertTrue(session.lastError == GH7UserNotice.rejected(0x200f))
         session.enqueue(.record(true))
         try await until("后续控制成功") { session.recordingStartedAt != nil || session.canExit }
         XCTAssertNotNil(session.recordingStartedAt)
@@ -918,7 +962,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         let drive = try GH7ControlCommandBuilder.focus(.nearSlow)
         let stop = try GH7ControlCommandBuilder.focus(.stop)
         session.enqueue(.focus(.nearSlow))
-        try await until("调焦拒绝") { session.lastError?.contains("0x2019") == true || session.canExit }
+        try await until("调焦拒绝") { session.lastError == GH7UserNotice.rejected(0x2019) || session.canExit }
         let index = try XCTUnwrap(mock.calls.firstIndex { $0.request == drive })
         let recovery = try XCTUnwrap(mock.calls.dropFirst(index + 1).first)
         XCTAssertEqual(recovery.request, stop)
@@ -943,7 +987,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         let down = try GH7ControlCommandBuilder.touch(down: true, x: point.x, y: point.y)
         let up = try GH7ControlCommandBuilder.touch(down: false, x: point.x, y: point.y)
         session.enqueue(.touch(point))
-        try await until("触控拒绝") { session.lastError?.contains("0x201D") == true || session.canExit }
+        try await until("触控拒绝") { session.lastError == GH7UserNotice.rejected(0x201d) || session.canExit }
         XCTAssertTrue(mock.calls.contains { $0.request == down })
         XCTAssertFalse(mock.calls.contains { $0.request == up })
         XCTAssertEqual(session.phase, .streaming)
@@ -1008,7 +1052,7 @@ final class GH7ControlProtocolTests: XCTestCase {
             try await until("录像确认") { session.recordingStartedAt != nil }
             session.enqueue(.record(false))
             if code == 0x2005 {
-                try await until("停录拒绝") { session.lastError?.contains("0x2005") == true }
+                try await until("停录拒绝") { session.lastError == GH7UserNotice.rejected(0x2005) }
             } else {
                 try await until("停录确认") { session.recordingStopConfirmed }
             }
@@ -1169,7 +1213,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         try await until("取景就绪") { session.phase == .streaming }
         let up = try GH7ControlCommandBuilder.touch(down: false, x: 42, y: 17)
         session.enqueue(.touch(GH7TouchPoint(x: 42, y: 17)))
-        try await until("补偿拒码处理完成") { session.lastError?.contains("保持正常") == true || session.canExit }
+        try await until("补偿拒码处理完成") { session.lastError != nil || session.canExit }
         XCTAssertEqual(session.phase, .streaming)
         XCTAssertEqual(mock.closeCalls, 0)
         XCTAssertEqual(mock.calls.filter { $0.request == up }.count, 2)
@@ -1237,7 +1281,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         let before = mock.frames
         session.enqueueWirelessAction(.workflow(.setLCDVisible(false)))
         try await until("拒码反馈和下一帧") {
-            session.workflowSnapshot?.feedback?.contains("0x201D") == true && mock.frames > before
+            session.workflowSnapshot?.feedback == "当前拍摄模式下无法调整背屏。" && mock.frames > before
         }
         XCTAssertEqual(session.phase, .streaming)
         XCTAssertEqual(session.workflowSnapshot?.lcdVisible, true)
@@ -1258,7 +1302,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         try await until("倍率已就绪") { session.opticalFocus?.ratioHundredths == 400 }
         let before = mock.frames
         session.enqueue(.opticalMagnifyRatio(.increase))
-        try await until("拒码后继续出帧") { session.lastError?.contains("0x2002") == true && mock.frames > before }
+        try await until("拒码后继续出帧") { session.lastError == GH7UserNotice.rejected(0x2002) && mock.frames > before }
         XCTAssertEqual(session.opticalFocus?.ratioHundredths, 400)
         XCTAssertEqual(session.phase, .streaming)
         let request = try GH7OpticalMagnificationCommands.setRatio(.lvMag, direction: .increase, differenceHundredths: 100)
@@ -1285,18 +1329,21 @@ final class GH7ControlProtocolTests: XCTestCase {
         try await until("移动照片放大画面") { mock.calls.contains { $0.request == move } }
 
         let menu = try GH7ControlCommandBuilder.menu(open: true)
-        mock.menuFrame = try Fixtures.data(8, run: "57895864-7807-4E1A-9071-8849E4F4635D")
+        let menuFrame = try Fixtures.data(8, run: "57895864-7807-4E1A-9071-8849E4F4635D")
         session.enqueueWirelessAction(.menu(true))
         try await until("机身菜单开启") { mock.calls.contains { $0.request == menu } && session.menuIsOpen }
+        // Publishing menu pixels before the remote command simulates a body-side open and deduplicates that command.
+        mock.menuFrame = menuFrame
+        try await until("收到菜单帧") { session.frame?.height == 640 }
         let tags = mock.calls.compactMap { $0.request.parameters.first }.filter {
             [0x030000d1, 0x03000051, 0x03000053, 0x03000054, 0x09000021].contains($0)
         }
         XCTAssertEqual(tags, [0x030000d1, 0x03000051, 0x03000053, 0x03000054, 0x09000021])
         XCTAssertFalse(session.opticalMagnifyActive)
 
-        mock.menuFrame = nil
         session.enqueueWirelessAction(.menu(false))
         try await until("机身菜单关闭") { !session.menuIsOpen }
+        mock.menuFrame = nil
         mock.videoMagnifyResponse = 0x2001
         session.enqueue(.opticalMagnifyStart(x: 500, y: 500))
         try await until("视频放大开启") { session.opticalMagnificationMode == .lvMag }
@@ -1315,6 +1362,23 @@ final class GH7ControlProtocolTests: XCTestCase {
         XCTAssertEqual(tail.map(\.request.parameters), [[0x030000d6], [0x0d000011], [0x800500f1]])
         XCTAssertEqual(tail.map(\.cleanup), [false, true, true])
         XCTAssertEqual(mock.maximumOutstanding, 1)
+    }
+
+    func testDisconnectFromMediaRestoresOpticalMagnificationOnReconnect() async throws {
+        let mock = SessionMock()
+        let (session, output) = setup(mock)
+        defer { try? FileManager.default.removeItem(at: output) }
+        session.connect()
+        try await until("取景就绪") { session.phase == .streaming }
+        session.setOpticalMagnifyAvailable(false)
+        session.disconnect()
+        try await until("媒体页断开") { session.canExit }
+        session.connect()
+        try await until("重新连接并出图") { session.phase == .streaming }
+        session.enqueue(.opticalMagnifyStart(x: 500, y: 500))
+        try await until("重新连接后可光学放大") { session.opticalMagnifyActive }
+        session.disconnect()
+        try await until("安全断开") { session.canExit }
     }
 
     func testFlowGuardsLocalAndWirelessMenuBeforeCameraSubmission() async throws {
@@ -1488,12 +1552,12 @@ final class GH7ControlProtocolTests: XCTestCase {
             session.connect()
             try await until("取景就绪") { session.phase == .streaming }
             session.enqueue(.touchAF(GH7TouchPoint(x: 42, y: 17)))
-            try await until(operation) { session.lastError?.contains(operation) == true }
+            try await until(operation) { session.lastError == GH7UserNotice.unavailable }
             let frameCount = mock.frames
             try await until("拒码后继续取景") { mock.frames > frameCount }
             XCTAssertEqual(session.phase, .streaming)
             XCTAssertEqual(mock.closeCalls, 0)
-            XCTAssertTrue(session.lastError?.contains("0x200F") == true)
+            XCTAssertTrue(session.lastError == GH7UserNotice.rejected(0x200f))
             let attempted = mock.calls.compactMap { $0.request.parameters.first }.filter { tags.contains($0) }
             XCTAssertEqual(attempted, Array(tags.prefix(index + 2)))
             XCTAssertTrue(session.recentLogs.contains { $0.params == [refused] && $0.responseCode == "0x200F" })
@@ -1550,7 +1614,7 @@ final class GH7ControlProtocolTests: XCTestCase {
         session.connect()
         try await until("取景就绪") { session.phase == .streaming }
         session.enqueue(.afOneshot)
-        try await until("AF-ON 拒码") { session.lastError?.contains("单次自动对焦") == true }
+        try await until("AF-ON 拒码") { session.lastError == GH7UserNotice.unavailable }
         XCTAssertEqual(session.phase, .streaming)
         mock.autofocusResponses[0x03000024] = 0x2001
         session.enqueue(.afOneshot)
@@ -1616,17 +1680,17 @@ private func cardIDList(_ words: [UInt32]) -> Data {
     return d
 }
 
-private func cardObjectInfo(handle: UInt32, size: UInt32) -> Data {
+private func cardObjectInfo(handle: UInt32, size: UInt32, raw: Bool = false) -> Data {
     let photo = handle == 20
     var d = Data()
     PTPCodec.append(UInt32(photo ? 0x10001 : 0x20001), to: &d)
-    PTPCodec.append(UInt16(photo ? 0x3801 : 0x300d), to: &d)
+    PTPCodec.append(UInt16(photo ? (raw ? 0x3800 : 0x3801) : 0x300d), to: &d)
     PTPCodec.append(UInt16(0), to: &d)
     PTPCodec.append(size, to: &d)
     PTPCodec.append(UInt16(0), to: &d)
     for word: UInt32 in [0, 0, 0, 2944, 2208, 0, 0, 0, 0] { PTPCodec.append(word, to: &d) }
     PTPCodec.append(UInt16(0), to: &d)
-    for text in [photo ? "PANA4710.JPG" : "VIDEO.MP4", "20260615T195550"] {
+    for text in [photo ? (raw ? "PANA4710.RW2" : "PANA4710.JPG") : "VIDEO.MP4", "20260615T195550"] {
         d.append(UInt8(text.utf16.count + 1))
         for unit in text.utf16 { PTPCodec.append(unit, to: &d) }
         PTPCodec.append(UInt16(0), to: &d)
@@ -1864,7 +1928,7 @@ extension GH7ControlSessionTests {
         let boundary = mock.calls.count
         session.enqueue(.setLiveViewQuality(entries[2]))
         try await until("拒码后恢复取景") {
-            !session.switchingQuality && session.lastError?.contains("0x2019") == true &&
+            !session.switchingQuality && session.lastError == GH7UserNotice.rejected(0x2019) &&
                 mock.calls.dropFirst(boundary).contains { $0.request.opcode == 0x9706 &&
                     $0.at >= (mock.calls.dropFirst(boundary).first { $0.request.parameters == [0x0d000010] }?.at ?? .infinity) }
         }
@@ -1961,7 +2025,7 @@ extension GH7ControlSessionTests {
         let writes = mock.calls.filter { $0.request.opcode == 0x9415 }
         XCTAssertEqual(writes.count, 5)
         XCTAssertEqual(session.currentLiveViewQuality, entries[0])
-        XCTAssertTrue(session.lastError?.contains("0x201D") == true)
+        XCTAssertTrue(session.lastError == GH7UserNotice.rejected(0x201d))
         XCTAssertNotNil(session.frame)
         session.disconnect()
         try await until("关闭") { session.canExit }
@@ -2425,5 +2489,282 @@ final class GH7IdleRecordingSyncTests: XCTestCase {
         sync.accept(nil, at: 1.51)
         sync.observeFrame(width: 1280, height: 960)
         XCTAssertNil(sync.nextStep(at: 1.55, idle: true, previewSlack: 0.012))
+    }
+}
+
+extension GH7ControlSessionTests {
+    private func prepareCinemaFocus(_ session: GH7MacControlSession) async throws {
+        session.connect()
+        try await until("机身 MF") { session.cinemaFocus.isManualFocusMode }
+        session.enqueue(.focusScrubPosition(2_450))
+        try await until("建立 B 点") { session.cinemaFocus.currentPosition == 2_450 }
+        session.enqueue(.focusSetBookmark(.b))
+        session.enqueue(.focusScrubPosition(1_420))
+        try await until("建立 A 点") { session.cinemaFocus.currentPosition == 1_420 }
+        session.enqueue(.focusSetBookmark(.a))
+    }
+
+    func testCinemaRackCanRecordWithAtMostTwoCommandsBetweenPreviewFrames() async throws {
+        let mock = SessionMock()
+        mock.cinemaFocusMode = 3
+        let (session, output) = setup(mock)
+        defer { session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        try await prepareCinemaFocus(session)
+        mock.statusOverride = try telemetry(phase: 2, elapsed: 2)
+        session.enqueue(.record(true))
+        try await until("开始录像") { session.recordingStartedAt != nil }
+        let firstRackCall = mock.calls.count
+        session.enqueue(.focusSetRackMode(.timed(3)))
+        session.enqueue(.focusRack(.b))
+        try await until("录像中的移焦抵达 B") { session.cinemaFocus.currentPosition == 2_450 }
+
+        XCTAssertNotNil(session.recordingStartedAt)
+        XCTAssertEqual(session.cinemaFocus.bookmarks, [.a: 1_420, .b: 2_450])
+        XCTAssertNil(session.cinemaFocus.activeRack)
+        let calls = mock.calls.dropFirst(firstRackCall)
+        let rack = calls.filter { $0.request.parameters == [0x03010032] }
+        XCTAssertGreaterThan(rack.count, 120)
+        for (left, right) in zip(rack, rack.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(right.at - left.at, 0.016 - 1e-9)
+        }
+        var betweenPreviews = 0
+        var maximum = 0
+        for call in calls {
+            if call.request.opcode == 0x9706 { betweenPreviews = 0 }
+            if call.request.parameters == [0x03010032] {
+                betweenPreviews += 1
+                maximum = max(maximum, betweenPreviews)
+            }
+        }
+        XCTAssertEqual(maximum, 2)
+        XCTAssertFalse(session.recentLogs.contains { $0.params == [0x03010032] })
+        let persisted = try String(contentsOf: XCTUnwrap(session.logURL), encoding: .utf8)
+        let entries = try persisted.split(separator: "\n").map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])
+        }
+        XCTAssertGreaterThan(mock.frames, 8)
+        XCTAssertFalse(entries.contains { ($0["params"] as? [UInt32]) == [0x03010032] })
+        XCTAssertTrue(persisted.contains("电子移焦完成"))
+        XCTAssertEqual(mock.maximumOutstanding, 1)
+        session.disconnect()
+        try await until("跟焦会话关闭") { session.canExit }
+    }
+
+    func testCinemaRackMFRefusalCancelsMotionAndPreservesStreaming() async throws {
+        for mode: GH7FocusRackMode in [.timed(3), .timed(12)] {
+            let mock = SessionMock()
+            mock.cinemaFocusMode = 3
+            let (session, output) = setup(mock)
+            defer { session.disconnect(); try? FileManager.default.removeItem(at: output) }
+            try await prepareCinemaFocus(session)
+            mock.cinemaFocusResponse = 0x201d
+            session.enqueue(.focusSetRackMode(mode))
+            session.enqueue(.focusRack(.b))
+            try await until("MF 拒绝提示") { session.lastError?.contains("拨至 MF 档") == true }
+            XCTAssertEqual(session.phase, .streaming)
+            XCTAssertFalse(session.cinemaFocus.isRacking)
+            XCTAssertNil(session.cinemaFocus.currentPosition)
+            let rejectedCount = mock.calls.filter { $0.request.parameters == [0x03010032] }.count
+            let frames = mock.frames
+            try await until("拒绝后仍出图") { mock.frames > frames + 5 }
+            XCTAssertEqual(mock.calls.filter { $0.request.parameters == [0x03010032] }.count, rejectedCount)
+            session.disconnect()
+            try await until("拒绝后的会话关闭") { session.canExit }
+        }
+    }
+
+    func testMotorStopAndDisconnectCancelTimedRackBeforePendingFrameReturns() async throws {
+        for disconnect in [false, true] {
+            let mock = SessionMock()
+            mock.cinemaFocusMode = 3
+            let (session, output) = setup(mock)
+            defer { mock.releaseFrame(); session.disconnect(); try? FileManager.default.removeItem(at: output) }
+            try await prepareCinemaFocus(session)
+            session.enqueue(.focusSetRackMode(.timed(8)))
+            mock.frameToHold = mock.frames + 2
+            session.enqueue(.focusRack(.b))
+            try await until("定时移焦与在途取景") { session.cinemaFocus.activeRack != nil && mock.heldFrame != nil }
+            let after = mock.calls.count
+            if disconnect { session.disconnect() }
+            else { session.enqueue(.focusCancelRack) }
+            XCTAssertFalse(session.cinemaFocus.isRacking)
+            XCTAssertNil(session.cinemaFocus.currentPosition)
+            XCTAssertEqual(mock.calls.count, after)
+            mock.releaseFrame()
+            let stop = try GH7ControlCommandBuilder.focus(.stop)
+            try await until("串行马达急停") { mock.calls.dropFirst(after).contains { $0.request == stop } }
+            XCTAssertEqual(mock.calls[after].request, stop)
+            XCTAssertEqual(mock.calls[after].cleanup, disconnect)
+            if !disconnect { session.disconnect() }
+            try await until("会话关闭") { session.canExit }
+            XCTAssertFalse(mock.calls.dropFirst(after).contains { $0.request.parameters == [0x03010032] })
+        }
+    }
+
+    func testDragDuringInFlightRackIgnoresAcknowledgementAndBrakesBeforeNewScrub() async throws {
+        let mock = SessionMock()
+        mock.cinemaFocusMode = 3
+        let (session, output) = setup(mock)
+        defer { mock.releaseCinemaFocus(); session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        try await prepareCinemaFocus(session)
+        mock.holdCinemaFocus = true
+        session.enqueue(.focusRack(.b))
+        try await until("在途移焦命令") { mock.heldCinemaFocus != nil }
+        let after = mock.calls.count
+        session.enqueue(.focusScrubPosition(1_650))
+        XCTAssertFalse(session.cinemaFocus.isRacking)
+        XCTAssertNil(session.cinemaFocus.currentPosition)
+
+        mock.releaseCinemaFocus()
+        try await until("新拨轮位置生效") { session.cinemaFocus.currentPosition == 1_650 }
+        let stop = try GH7ControlCommandBuilder.focus(.stop)
+        let scrub = try GH7ControlCommandBuilder.focusEncoderPosition(1_650, speed: 2)
+        XCTAssertEqual(mock.calls[after].request, stop)
+        XCTAssertEqual(mock.calls.dropFirst(after).filter {
+            [0x03010011, 0x03010031, 0x03010032].contains($0.request.parameters.first ?? 0)
+        }.map(\.request), [stop, scrub])
+        XCTAssertEqual(mock.maximumOutstanding, 1)
+        session.disconnect()
+        try await until("会话关闭") { session.canExit }
+    }
+
+    func testUnknownPositionSyncUsesOneAbsoluteCommandAndNoDistanceLock() async throws {
+        let mock = SessionMock()
+        mock.cinemaFocusMode = 3
+        let (session, output) = setup(mock)
+        defer { session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        try await prepareCinemaFocus(session)
+        session.enqueue(.focusRack(.b))
+        session.enqueue(.focusCancelRack)
+        XCTAssertNil(session.cinemaFocus.currentPosition)
+        let stop = try GH7ControlCommandBuilder.focus(.stop)
+        try await until("马达停止") { mock.calls.contains { $0.request == stop } }
+        let before = mock.calls.count
+        session.enqueue(.focusRack(.b))
+        try await until("未知起点同步完成") { session.cinemaFocus.currentPosition == 2_450 }
+        let calls = mock.calls.dropFirst(before)
+        let focus = calls.filter { [0x03010031, 0x03010032].contains($0.request.parameters.first ?? 0) }
+        XCTAssertEqual(focus.map(\.request), [try GH7ControlCommandBuilder.focusEncoderPosition(2_450, speed: 1)])
+        XCTAssertTrue(calls.contains { $0.request.opcode == 0x9706 })
+        XCTAssertNil(session.cinemaFocus.positionSync)
+        XCTAssertEqual(session.cinemaFocus.rackMode, .timed(3))
+        session.disconnect()
+        try await until("会话关闭") { session.canExit }
+    }
+
+    func testTimedRackStopInvalidatesPositionAndPrecedesMenuOpen() async throws {
+        let mock = SessionMock()
+        mock.cinemaFocusMode = 3
+        let (session, output) = setup(mock)
+        defer { mock.releaseFrame(); session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        try await prepareCinemaFocus(session)
+        mock.frameToHold = mock.frames + 2
+        session.enqueue(.focusRack(.b))
+        try await until("定时移焦与在途取景") { session.cinemaFocus.activeRack != nil && mock.heldFrame != nil }
+        let after = mock.calls.count
+        session.enqueue(.menu(true))
+        XCTAssertNil(session.cinemaFocus.currentPosition)
+        XCTAssertFalse(session.cinemaFocus.isRacking)
+        mock.releaseFrame()
+        try await until("打开菜单") { session.menuIsOpen }
+        let stop = try GH7ControlCommandBuilder.focus(.stop)
+        let menu = try GH7ControlCommandBuilder.menu(open: true)
+        let writes = mock.calls.dropFirst(after).filter { $0.request == stop || $0.request == menu }
+        XCTAssertEqual(writes.map(\.request), [stop, menu])
+        XCTAssertFalse(mock.calls.dropFirst(after).contains { $0.request.parameters == [0x03010031] })
+        session.disconnect()
+        try await until("会话关闭") { session.canExit }
+    }
+
+    func testLeavingManualFocusBrakesRackBeforeAnyFurtherTargets() async throws {
+        let mock = SessionMock()
+        mock.cinemaFocusMode = 3
+        let (session, output) = setup(mock)
+        defer { mock.releaseCinemaFocus(); session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        try await prepareCinemaFocus(session)
+        session.enqueue(.focusSetRackMode(.timed(12)))
+        mock.holdCinemaFocus = true
+        session.enqueue(.focusRack(.b))
+        try await until("定时移焦命令在途") { mock.heldCinemaFocus != nil }
+        let since = mock.calls.count
+        mock.cinemaFocusMode = 4
+        session.enqueue(.refresh)
+        mock.releaseCinemaFocus()
+
+        let stop = try GH7ControlCommandBuilder.focus(.stop)
+        try await until("退出 MF 并制动") {
+            !session.cinemaFocus.isManualFocusMode && mock.calls.dropFirst(since).contains { $0.request == stop }
+        }
+        XCTAssertFalse(session.cinemaFocus.isRacking)
+        XCTAssertNil(session.cinemaFocus.currentPosition)
+        let tail = Array(mock.calls.dropFirst(since))
+        let modeRead = try XCTUnwrap(tail.lastIndex { $0.request.opcode == 0x9402 && $0.request.parameters == [0x02000070] })
+        let brake = try XCTUnwrap(tail.firstIndex { $0.request == stop })
+        XCTAssertGreaterThan(brake, modeRead)
+        XCTAssertFalse(tail.dropFirst(modeRead + 1).contains { $0.request.parameters == [0x03010032] })
+        session.disconnect()
+        try await until("会话关闭") { session.canExit }
+    }
+
+    func testRemovingCurrentExtendedTargetBrakesAfterTheInFlightCommand() async throws {
+        let mock = SessionMock()
+        mock.cinemaFocusMode = 3
+        let (session, output) = setup(mock)
+        defer { mock.releaseCinemaFocus(); session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        try await prepareCinemaFocus(session)
+        XCTAssertEqual(session.cinemaFocus.visibleBookmarkSlots, [.a, .b])
+        session.enqueue(.focusAddBookmarkSlot)
+        session.enqueue(.focusSetBookmark(.c))
+        XCTAssertEqual(session.cinemaFocus.bookmarks[.c], 1_420)
+        session.enqueue(.focusScrubPosition(2_450))
+        try await until("建立移焦起点") { session.cinemaFocus.currentPosition == 2_450 }
+        mock.holdCinemaFocus = true
+        session.enqueue(.focusRack(.c))
+        try await until("向 C 移焦命令在途") { mock.heldCinemaFocus != nil }
+        let after = mock.calls.count
+        session.enqueue(.focusRemoveLastBookmarkSlot)
+        XCTAssertEqual(session.cinemaFocus.visibleBookmarkSlots, [.a, .b])
+        XCTAssertNil(session.cinemaFocus.bookmarks[.c])
+        XCTAssertNil(session.cinemaFocus.currentPosition)
+        XCTAssertFalse(session.cinemaFocus.isRacking)
+        XCTAssertEqual(mock.calls.count, after)
+
+        mock.releaseCinemaFocus()
+        let stop = try GH7ControlCommandBuilder.focus(.stop)
+        try await until("物理回调后急停") { mock.calls.dropFirst(after).contains { $0.request == stop } }
+        let frames = mock.frames
+        try await until("急停后继续取景") { mock.frames > frames + 2 }
+        XCTAssertEqual(mock.calls[after].request, stop)
+        XCTAssertFalse(mock.calls.dropFirst(after).contains { $0.request.parameters == [0x03010032] })
+        XCTAssertEqual(mock.maximumOutstanding, 1)
+        XCTAssertNil(session.cinemaFocus.currentPosition)
+        session.disconnect()
+        try await until("会话安全关闭") { session.canExit }
+    }
+
+    func testFocusPreferencesLoadAndSaveWithoutOpeningTransportAndSurviveReset() async throws {
+        let suite = "GH7CinemaFocusSessionTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = GH7CinemaFocusPreferences(defaults: defaults)
+        preferences.rackMode = .timed(8)
+        preferences.rackDrawerExpanded = false
+        let mock = SessionMock()
+        let (session, output) = setup(mock, preferences: preferences)
+        defer { session.disconnect(); try? FileManager.default.removeItem(at: output) }
+        XCTAssertEqual(session.cinemaFocus.rackMode, .timed(8))
+        XCTAssertFalse(session.cinemaFocus.rackDrawerExpanded)
+        session.enqueue(.focusSetRackMode(.timed(12)))
+        session.enqueue(.focusSetRackDrawerExpanded(true))
+        XCTAssertEqual(preferences.rackMode, .timed(12))
+        XCTAssertTrue(preferences.rackDrawerExpanded)
+        XCTAssertEqual(mock.openCalls, 0)
+        XCTAssertTrue(mock.calls.isEmpty)
+        session.connect()
+        try await until("建立模拟取景") { session.phase == .streaming }
+        session.disconnect()
+        try await until("会话释放") { session.canExit }
+        XCTAssertEqual(session.cinemaFocus.rackMode, .timed(12))
+        XCTAssertTrue(session.cinemaFocus.rackDrawerExpanded)
     }
 }

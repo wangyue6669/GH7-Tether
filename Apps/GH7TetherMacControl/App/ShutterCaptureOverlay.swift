@@ -1,7 +1,6 @@
 import AppKit
 import AVFoundation
 import GH7MacControlKit
-import ImageIO
 import SwiftUI
 
 struct ShutterCaptureOverlay: View {
@@ -111,6 +110,7 @@ struct CinemaScreeningPreview {
     var position: Double = 0
     var zoomed = false
     var exif: String?
+    var buffered: [ClosedRange<Double>] = []
 }
 
 @MainActor struct CinemaScreeningRoom: View {
@@ -132,6 +132,10 @@ struct CinemaScreeningPreview {
     @ObservedObject var playback: CinemaScreeningPlayer
     var preview = CinemaScreeningPreview()
     var still: CGImage?
+    var cardFilter: Binding<GH7CardMediaFilter> = .constant(.all)
+    var cardPhoto: (handle: UInt32, image: CGImage, isEmbeddedPreview: Bool)?
+    var cardPhotoLoading = false
+    var returnToCamera: (() -> Void)?
     let back: () -> Void
     let selectChannel: (CinemaScreeningChannel) -> Void
     let selectTake: (UUID) -> Void
@@ -143,159 +147,145 @@ struct CinemaScreeningPreview {
     let toggleStar: (UUID) -> Void
     var showsChannelTabs = true
 
-    @State private var photo: ScreeningPhoto?
     @State private var mediaError: String?
+    @State private var savedURL: URL?
+    @State private var exportAttempt: UUID?
+    @State private var exportPending = false
     @State private var zoomed = false
     @State private var pan: CGSize = .zero
     @GestureState private var drag: CGSize = .zero
-    @Namespace private var tabFlight
 
     private var take: CinemaProxyTake? { takes.first { $0.id == takeID } }
     private var object: GH7CardMediaObject? { objects.first { $0.id == objectID } }
-    private var localURL: URL? {
-        channel == .takes ? take?.fileURL : objectID.flatMap { cached[$0] }
-    }
+    private var cachedURL: URL? { objectID.flatMap { cached[$0] } }
     private var isPhoto: Bool { channel == .card && [.jpeg, .raw].contains(object?.kind) }
-    private var showTransport: Bool { preview.duration != nil || (localURL != nil && !isPhoto) }
+    private var cardImage: CGImage? { cardPhoto?.handle == objectID ? cardPhoto?.image : nil }
+    private var showTransport: Bool { preview.duration != nil || take != nil || object?.kind == .movie }
     private var activeZoom: Bool { zoomed || preview.zoomed }
-    private var cardPaused: Bool { cardPhase == .reading }
-    private var changing: Bool { cardPhase == .pausing || cardPhase == .resuming }
     private var animation: Animation { reduceMotion ? CinemaMotion.fade : CinemaMotion.panel }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            viewport
-                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
+            viewport.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
             filmstrip
         }
-        .background(.ultraThinMaterial)
         .background(Color(red: 0.025, green: 0.025, blue: 0.037))
         .foregroundStyle(CinemaColor.ink)
-        .task(id: localURL) {
-            photo = nil
+        .task(id: take?.fileURL) {
+            if channel == .takes, preview.image == nil { playback.load(take?.fileURL) }
+        }
+        .onChange(of: objectID) {
             mediaError = nil
+            savedURL = nil
+            exportAttempt = nil
+            exportPending = false
             zoomed = false
             pan = .zero
-            guard preview.image == nil else { return }
-            playback.load(isPhoto ? nil : localURL)
-            guard let localURL, isPhoto else { return }
-            let result = await Task.detached(priority: .userInitiated) { ScreeningPhoto.load(localURL) }.value
-            guard !Task.isCancelled else { return }
-            photo = result
-            if result == nil { mediaError = "无法解码原片。仍可保存已缓存的文件。" }
         }
-        .onDisappear { playback.load(nil) }
+        .onChange(of: cachedURL) { _, ready in
+            guard exportPending, let ready else { return }
+            exportPending = false
+            saveOriginal(ready)
+        }
+        .onChange(of: error) { if error != nil { exportPending = false } }
     }
 
     private var header: some View {
-        ZStack {
-            HStack(spacing: 10) {
-                pill("返回素材", "arrow.left", action: back)
-                Circle().fill(connected ? (cardPaused || changing ? CinemaColor.amber : CinemaColor.green) : CinemaColor.muted)
-                    .frame(width: 6, height: 6)
-                Text(channel.status(connected: connected, cardPaused: cardPaused, changing: changing))
-                    .font(.system(size: 11)).foregroundStyle(CinemaColor.muted).lineLimit(1)
-                Spacer()
-                if channel == .takes {
+        Group {
+            if channel == .card { cardHeader }
+            else {
+                HStack(spacing: 10) {
+                    pill("返回素材", "arrow.left", action: back)
+                    Spacer()
+                    if showsChannelTabs {
+                        pill("相机卡", "memorycard") { selectChannel(.card) }.disabled(!connected)
+                    }
                     pill(take?.starred == true ? "已标记精选" : "标记精选",
                          take?.starred == true ? "star.fill" : "star", accent: take?.starred == true) {
                         if let take { toggleStar(take.id) }
-                    }
-                    .disabled(take == nil)
-                } else {
-                    pill("保存原片到 Mac", "arrow.down.to.line", accent: localURL != nil, action: saveOriginal)
-                        .disabled(localURL == nil)
+                    }.disabled(take == nil)
                 }
             }
-            if showsChannelTabs { pickerTabs }
         }
-        .padding(.horizontal, 14).frame(height: 52)
+        .padding(.horizontal, 14).frame(height: 54)
         .background(.black.opacity(0.38))
-        .overlay(alignment: .bottom) { Rectangle().fill(CinemaColor.line).frame(height: 1).allowsHitTesting(false) }
+        .overlay(alignment: .bottom) { Rectangle().fill(CinemaColor.line).frame(height: 1) }
     }
 
-    private var pickerTabs: some View {
-        HStack(spacing: 0) {
-            ForEach(CinemaScreeningChannel.allCases, id: \.self) { option in
-                Button {
-                    withAnimation(animation) { selectChannel(option) }
+    private var cardHeader: some View {
+        HStack(spacing: 10) {
+            pill("", "chevron.left", action: back).help("返回素材").accessibilityLabel("返回素材")
+            if !storages.isEmpty {
+                Menu {
+                    ForEach(storages, id: \.self) { storage in Button(storageLabel(storage)) { selectStorage(storage) } }
                 } label: {
-                    Label(option.title, systemImage: option.icon)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(channel == option ? CinemaColor.ink : CinemaColor.muted)
-                        .frame(width: 126, height: 30)
-                        .background {
-                            if channel == option {
-                                if reduceMotion { Capsule().fill(CinemaColor.cinemaBlueSurface) }
-                                else {
-                                    Capsule().fill(CinemaColor.cinemaBlueSurface)
-                                        .matchedGeometryEffect(id: "screening-channel", in: tabFlight)
-                                }
-                            }
-                        }
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain)
+                    Label(selectedStorage.map(storageLabel) ?? "存储卡", systemImage: "memorycard")
+                        .font(.system(size: 11, weight: .semibold))
+                }.menuStyle(.borderlessButton).fixedSize()
             }
+            Picker("素材类型", selection: cardFilter) {
+                ForEach(GH7CardMediaFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 150)
+            Spacer(minLength: 5)
+            if let object {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(object.filename).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .truncationMode(.middle)
+                    Text(mediaLine(object)).font(.system(size: 10, design: .monospaced)).foregroundStyle(CinemaColor.muted)
+                }
+                .lineLimit(1).padding(.horizontal, 9).padding(.vertical, 5)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+            }
+            if let cached = savedURL ?? cachedURL {
+                pill("", "folder") { NSWorkspace.shared.activateFileViewerSelecting([cached]) }
+                    .help("在访达中显示").accessibilityLabel("在访达中显示")
+            }
+            pill("导出原片", "arrow.down.to.line", accent: true, action: startExport)
+                .disabled(object == nil || cardPhase != .reading || exportPending || progress != nil || preview.image != nil)
+            pill("返回取景", "video", action: returnToCamera ?? back)
         }
-        .padding(3)
-        .background(.white.opacity(0.06), in: Capsule())
-        .overlay { Capsule().strokeBorder(CinemaColor.line).allowsHitTesting(false) }
     }
 
     private var viewport: some View {
         ZStack {
             Color(red: 0.014, green: 0.014, blue: 0.022)
-            if let image = photo?.image ?? preview.image ?? (channel == .takes && take == nil ? still : nil) ?? (progress != nil ? object?.thumbnail : nil) {
+            if let image = cardImage ?? preview.image ?? (channel == .takes && take == nil ? still : nil) {
                 photoCanvas(image)
             } else if showTransport {
                 CinemaAVPlayerSurface(player: playback.player).allowsHitTesting(false)
+                if playback.loading { ProgressView("正在准备播放").controlSize(.small) }
             } else {
-                VStack(spacing: 9) {
-                    if loading { ProgressView().controlSize(.small) }
-                    else { Image(systemName: channel == .takes ? "film.stack" : "memorycard").font(.system(size: 26)) }
-                    if let object, progress == nil, !loading, localURL == nil {
-                        pill(object.downloadLabel, object.kind == .movie ? "play.fill" : "arrow.down",
-                             accent: true) { download(object.handle) }
-                        .disabled(!cardPaused)
-                    } else {
-                        Text(loading ? "正在读取卡内素材" : emptyMessage).font(.system(size: 13))
-                    }
+                if let thumbnail = object?.thumbnail {
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().opacity(0.32)
                 }
-                .foregroundStyle(CinemaColor.muted)
+                VStack(spacing: 9) {
+                    if loading || cardPhotoLoading { ProgressView().controlSize(.small) }
+                    else { Image(systemName: channel == .takes ? "film.stack" : "memorycard").font(.system(size: 26)) }
+                    Text(cardPhotoLoading ? "正在读取高清预览" : "从下方胶片条选择素材").font(.system(size: 13))
+                }.foregroundStyle(CinemaColor.muted)
             }
-            if let progress { transferVeil(progress) }
-
-            VStack {
+            VStack(spacing: 8) {
                 HStack(alignment: .top) {
-                    if let title = preview.title ?? (channel == .takes ? take?.title : object?.filename) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(title).font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            Text(channel == .takes ? "监看代理 · 720p H.264" : mediaLine)
-                                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                .foregroundStyle(CinemaColor.muted)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(.black.opacity(0.74), in: RoundedRectangle(cornerRadius: 8))
+                    if channel == .takes, let title = preview.title ?? take?.title {
+                        Text(title).font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .padding(9).background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 7))
                     }
                     Spacer()
-                    if channel == .takes {
-                        pill("拉取卡内原片", "arrow.up.right") { selectChannel(.card) }.disabled(!connected)
-                    } else if isPhoto && progress == nil && (photo != nil || preview.image != nil) {
-                        pill(activeZoom ? "2× 查焦中" : "2× 放大查焦点", "magnifyingglass", accent: activeZoom) {
+                    if isPhoto && (cardImage != nil || preview.image != nil) {
+                        pill(activeZoom ? "2.5× 查焦中" : "2.5× 查焦点", "magnifyingglass", accent: activeZoom) {
                             withAnimation(animation) { zoomed.toggle(); pan = .zero }
-                        }
-                        .help(activeZoom ? "退出放大" : "放大后拖动查看细节")
+                        }.help(activeZoom ? "退出放大" : "放大后拖动查看细节")
                     }
                 }
+                if let progress { HStack { Spacer(); transferBadge(progress) } }
                 Spacer()
-                if let error = mediaError ?? error {
+                if let error = mediaError ?? playback.error ?? error {
                     Label(error, systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12, weight: .medium)).foregroundStyle(CinemaColor.amber)
                         .padding(9).background(.black.opacity(0.84), in: Capsule())
-                } else if showTransport {
-                    transportBar
                 }
+                if showTransport { transportBar }
             }
             .padding(12)
         }
@@ -303,16 +293,14 @@ struct CinemaScreeningPreview {
         .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(CinemaColor.line).allowsHitTesting(false) }
     }
 
-    private var emptyMessage: String {
-        if channel == .takes { return "录像结束后，监看代理会显示在这里" }
-        if !connected { return "连接 GH7 后可读取卡内原片" }
-        if objects.isEmpty { return "没有可回看的卡内素材" }
-        return object == nil ? "从下方胶片带选择原片" : "点选素材以读取原片"
-    }
-
-    private var mediaLine: String {
-        guard let object else { return "卡内原片" }
-        return [object.formatLabel, object.mediaDetails, (photo?.exif ?? preview.exif)].compactMap { $0 }.joined(separator: " · ")
+    private func mediaLine(_ item: GH7CardMediaObject) -> String {
+        let size = item.byteCount.flatMap(Int64.init(exactly:)).map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        let status: String?
+        if item.kind == .movie { status = playback.error == nil && (playback.hasItem || preview.duration != nil) ? "流式回看" : nil }
+        else if cardPhoto?.isEmbeddedPreview == true || (item.kind == .raw && preview.image != nil) { status = "内嵌高清预览" }
+        else if cardImage != nil || preview.image != nil { status = "高清预览" }
+        else { status = nil }
+        return [item.formatLabel, size, status].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func photoCanvas(_ image: CGImage) -> some View {
@@ -320,12 +308,12 @@ struct CinemaScreeningPreview {
             let width = CGFloat(image.width)
             let height = CGFloat(image.height)
             let scale = min(geometry.size.width / width, geometry.size.height / height)
-            let limitX = max(0, width * scale - geometry.size.width / 2)
-            let limitY = max(0, height * scale - geometry.size.height / 2)
-            Image(decorative: image, scale: 1)
-                .resizable().scaledToFit()
+            let zoom = 2.5
+            let limitX = max(0, (width * scale * zoom - geometry.size.width) / 2)
+            let limitY = max(0, (height * scale * zoom - geometry.size.height) / 2)
+            Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
                 .frame(width: geometry.size.width, height: geometry.size.height)
-                .scaleEffect(activeZoom ? 2 : 1)
+                .scaleEffect(activeZoom ? zoom : 1)
                 .offset(x: activeZoom ? max(-limitX, min(limitX, pan.width + drag.width)) : 0,
                         y: activeZoom ? max(-limitY, min(limitY, pan.height + drag.height)) : 0)
                 .gesture(DragGesture().updating($drag) { event, state, _ in
@@ -335,64 +323,46 @@ struct CinemaScreeningPreview {
                     pan = CGSize(width: max(-limitX, min(limitX, pan.width + event.translation.width)),
                                  height: max(-limitY, min(limitY, pan.height + event.translation.height)))
                 })
-        }
-        .clipped()
+        }.clipped()
     }
 
     private var transportBar: some View {
         let duration = preview.duration ?? playback.duration
         let time = preview.duration == nil ? playback.time : preview.position
-        return HStack(spacing: 11) {
+        return HStack(spacing: 10) {
             pill("", playback.playing || preview.duration != nil ? "pause.fill" : "play.fill",
                  action: playback.togglePlayback).accessibilityLabel("播放或暂停")
+            if channel == .card {
+                pill("", "chevron.left") { playback.step(-1) }.help("上一帧").accessibilityLabel("上一帧")
+                pill("", "chevron.right") { playback.step(1) }.help("下一帧").accessibilityLabel("下一帧")
+            }
             Text(CinemaProxyTake.timecode(time)).monospacedDigit()
-            ScreeningScrubber(time: time, duration: duration) { playback.seek($0) }
+            ScreeningScrubber(time: time, duration: duration,
+                              buffered: preview.duration == nil ? playback.buffered : preview.buffered) { playback.seek($0) }
             Text(CinemaProxyTake.timecode(duration)).monospacedDigit()
             pill("\(playback.speed.formatted())×", "speedometer", action: playback.cycleSpeed)
             Image(systemName: channel == .card ? "speaker.wave.2" : "speaker.slash")
                 .help(channel == .card ? "使用原片音轨" : "监看代理无音轨")
         }
-        .font(.system(size: 12, weight: .medium))
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(.black.opacity(0.79), in: RoundedRectangle(cornerRadius: 11))
+        .font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 7)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 11))
         .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(CinemaColor.line).allowsHitTesting(false) }
     }
 
-    private func transferVeil(_ transfer: GH7CardDownloadProgress) -> some View {
-        VStack(spacing: 11) {
-            ZStack {
-                if let fraction = transfer.fraction {
-                    Circle().stroke(.white.opacity(0.14), lineWidth: 3.5)
-                    Circle().trim(from: 0, to: fraction)
-                        .stroke(CinemaColor.amber, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: fraction)
-                    Text("\(Int(fraction * 100))%").font(.system(size: 15, weight: .semibold)).monospacedDigit()
-                } else { ProgressView() }
-            }.frame(width: 62, height: 62)
-            Text("正在拉取卡内原片").font(.system(size: 14, weight: .semibold))
-            let total = transfer.totalBytes.map { String(format: "%.1f", Double($0) / 1_000_000) } ?? "未知"
-            Text(String(format: "%.1f / %@ MB · %.2f MB/s", Double(transfer.bytesWritten) / 1_000_000,
-                        total, transfer.megabytesPerSecond))
-                .font(.system(size: 11, design: .monospaced)).foregroundStyle(CinemaColor.muted)
-            pill("取消传输", "xmark", action: cancel)
+    private func transferBadge(_ transfer: GH7CardDownloadProgress) -> some View {
+        HStack(spacing: 8) {
+            if let fraction = transfer.fraction { ProgressView(value: fraction).frame(width: 64) }
+            else { ProgressView().controlSize(.small) }
+            Text(String(format: "导出 %.1f / %@ MB · %.2f MB/s", Double(transfer.bytesWritten) / 1_000_000,
+                        transfer.totalBytes.map { String(format: "%.1f", Double($0) / 1_000_000) } ?? "—",
+                        transfer.megabytesPerSecond)).font(.cinemaMono)
+            pill("", "xmark") { exportPending = false; cancel() }.accessibilityLabel("取消导出")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black.opacity(0.75))
+        .padding(6).background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var filmstrip: some View {
-        HStack(spacing: 0) {
-            if channel == .card && storages.count > 1 {
-                Menu {
-                    ForEach(storages, id: \.self) { storage in
-                        Button(storageLabel(storage)) { selectStorage(storage) }
-                    }
-                } label: {
-                    Label(selectedStorage.map(storageLabel) ?? "存储卡", systemImage: "memorycard")
-                        .font(.system(size: 11, weight: .semibold))
-                }.menuStyle(.borderlessButton).frame(width: 96).padding(.leading, 12)
-            }
+        ScrollViewReader { strip in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 8) {
                     if channel == .takes {
@@ -402,17 +372,28 @@ struct CinemaScreeningPreview {
                                  selected: item.id == takeID) { selectTake(item.id) }
                         }
                     } else {
-                        ForEach(objects) { item in
+                        ForEach(objects.filter { cardFilter.wrappedValue.includes($0.kind) }) { item in
                             clip(title: item.filename, badge: item.formatLabel,
-                                 info: cached[item.id] == nil ? "☁ 卡内" : "✓ 已缓存", image: item.thumbnail,
-                                 selected: item.id == objectID) { selectObject(item.id) }
+                                 info: cached[item.id] == nil ? "" : "已缓存", image: item.thumbnail,
+                                 selected: item.id == objectID) { selectObject(item.id) }.id(item.id)
                         }
-                        if hasMore { pill("加载更多", "ellipsis", action: loadMore).disabled(loading || progress != nil) }
+                        if hasMore {
+                            pill("加载更多", "ellipsis", action: loadMore).disabled(loading || progress != nil)
+                                .task(id: CinemaCardPagination.automaticTrigger(filter: cardFilter.wrappedValue, objectCount: objects.count)) {
+                                    if cardFilter.wrappedValue == .all && !loading && progress == nil { loadMore() }
+                                }
+                        }
                     }
-                }.padding(.horizontal, 14)
-            }.scrollIndicators(.hidden)
+                }
+                .padding(.horizontal, 14)
+                .animation(animation, value: cardFilter.wrappedValue)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: objectID, initial: true) { _, id in
+                if let id { strip.scrollTo(id, anchor: .center) }
+            }
         }
-        .frame(height: 76)
+        .frame(height: 94)
         .background(.black.opacity(0.33))
         .overlay(alignment: .top) { Rectangle().fill(CinemaColor.line).frame(height: 1).allowsHitTesting(false) }
     }
@@ -423,20 +404,21 @@ struct CinemaScreeningPreview {
             ZStack {
                 Color(red: 0.065, green: 0.07, blue: 0.09)
                 if let image {
-                    Image(decorative: image, scale: 1).resizable().scaledToFill().opacity(0.48)
+                    Image(decorative: image, scale: 1).resizable().scaledToFill().opacity(selected ? 0.80 : 0.58)
+                } else {
+                    Image(systemName: "film").font(.system(size: 18)).foregroundStyle(CinemaColor.muted)
                 }
-                LinearGradient(colors: [.black.opacity(0.74), .clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
-                VStack(alignment: .leading, spacing: 0) {
+                LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.86)], startPoint: .top, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(badge).foregroundStyle(CinemaColor.amber)
                     Spacer()
                     Text(title).lineLimit(1).truncationMode(.middle)
-                    Text(info).font(.system(size: 9)).foregroundStyle(CinemaColor.muted)
+                    if !info.isEmpty { Text(info).font(.system(size: 9)).foregroundStyle(CinemaColor.muted) }
                 }.font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(7).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(width: 116, height: 58)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? CinemaColor.cinemaBlue : CinemaColor.line, lineWidth: 1.25).allowsHitTesting(false) }
+            .frame(width: 132, height: 74).clipShape(RoundedRectangle(cornerRadius: 8))
+            .modifier(CinemaMediaCardFeedback(radius: 8, selected: selected))
         }.buttonStyle(CinemaButtonStyle())
     }
 
@@ -445,13 +427,12 @@ struct CinemaScreeningPreview {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                 if !title.isEmpty { Text(title) }
-            }
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(accent ? CinemaColor.cinemaBlue : CinemaColor.ink)
-            .padding(.horizontal, 10).frame(minHeight: 29)
-            .background(.white.opacity(accent ? 0.12 : 0.07), in: Capsule())
-            .overlay { Capsule().strokeBorder(accent ? CinemaColor.cinemaBlue.opacity(0.45) : CinemaColor.line).allowsHitTesting(false) }
-            .contentShape(Capsule())
+            }.font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(accent ? CinemaColor.cinemaBlue : CinemaColor.ink)
+                .padding(.horizontal, 10).frame(minHeight: 29)
+                .background(.white.opacity(accent ? 0.12 : 0.07), in: Capsule())
+                .overlay { Capsule().strokeBorder(accent ? CinemaColor.cinemaBlue.opacity(0.45) : CinemaColor.line).allowsHitTesting(false) }
+                .contentShape(Capsule())
         }.buttonStyle(CinemaButtonStyle())
     }
 
@@ -464,10 +445,17 @@ struct CinemaScreeningPreview {
         }
     }
 
-    private func saveOriginal() {
-        guard let object, let localURL else { return }
+    private func startExport() {
+        guard let object else { return }
+        if let cachedURL, FileManager.default.fileExists(atPath: cachedURL.path) { saveOriginal(cachedURL) }
+        else { exportPending = true; download(object.handle) }
+    }
+
+    private func saveOriginal(_ source: URL) {
+        guard let object, preview.image == nil else { return }
+        let attempt = UUID()
+        exportAttempt = attempt
         let panel = NSSavePanel()
-        guard preview.image == nil else { return }
         let name = object.filename.replacingOccurrences(of: "\\", with: "/")
         panel.nameFieldStringValue = (name as NSString).lastPathComponent
         panel.begin { result in
@@ -477,10 +465,14 @@ struct CinemaScreeningPreview {
                     try await Task.detached(priority: .utility) {
                         let accessed = destination.startAccessingSecurityScopedResource()
                         defer { if accessed { destination.stopAccessingSecurityScopedResource() } }
-                        try FileManager.default.copyItem(at: localURL, to: destination)
+                        try CinemaOriginalExport.save(source, to: destination)
                     }.value
+                    guard exportAttempt == attempt else { return }
+                    savedURL = destination
                     mediaError = nil
-                } catch { mediaError = "保存失败：\(error.localizedDescription)" }
+                } catch {
+                    if exportAttempt == attempt { mediaError = "无法保存原片，请检查目标文件夹权限和剩余空间。" }
+                }
             }
         }
     }
@@ -489,31 +481,38 @@ struct CinemaScreeningPreview {
 private struct ScreeningScrubber: View {
     let time: Double
     let duration: Double
+    let buffered: [ClosedRange<Double>]
     let seek: (Double) -> Void
-    private var fraction: Double { duration > 0 ? min(1, max(0, time / duration)) : 0 }
+    @GestureState private var dragTime: Double?
+    private func fraction(_ seconds: Double) -> Double { duration > 0 ? min(1, max(0, seconds / duration)) : 0 }
 
     var body: some View {
         GeometryReader { proxy in
             let width = max(1, proxy.size.width - 12)
+            let played = fraction(dragTime ?? time)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.14)).frame(height: 3.5).padding(.horizontal, 6)
-                Capsule().fill(LinearGradient(colors: [CinemaColor.amber, Color(red: 1, green: 0.83, blue: 0.42)],
-                                               startPoint: .leading, endPoint: .trailing))
-                    .frame(width: width * fraction, height: 3.5).offset(x: 6)
-                Circle().fill(.white).frame(width: 11, height: 11)
-                    .shadow(color: CinemaColor.amber.opacity(0.62), radius: 4)
-                    .offset(x: 0.5 + width * fraction)
+                ForEach(Array(buffered.enumerated()), id: \.offset) { _, range in
+                    let start = fraction(range.lowerBound)
+                    Capsule().fill(CinemaColor.cinemaBlue.opacity(0.85))
+                        .frame(width: width * (fraction(range.upperBound) - start), height: 3.5)
+                        .offset(x: 6 + width * start)
+                }
+                Capsule().fill(CinemaColor.amber).frame(width: width * played, height: 3.5).offset(x: 6)
+                Circle().fill(.white).frame(width: 11, height: 11).offset(x: 0.5 + width * played)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                guard duration > 0 else { return }
-                seek(duration * min(1, max(0, (value.location.x - 6) / width)))
-            })
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($dragTime) { value, time, _ in
+                    time = duration * min(1, max(0, (value.location.x - 6) / width))
+                }
+                .onEnded { value in
+                    if duration > 0 { seek(duration * min(1, max(0, (value.location.x - 6) / width))) }
+                })
         }
         .frame(height: 22)
-        .accessibilityLabel("播放进度")
-        .accessibilityValue(CinemaProxyTake.timecode(time))
+        .accessibilityLabel("播放进度").accessibilityValue(CinemaProxyTake.timecode(time))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: seek(min(duration, time + 5))
@@ -521,87 +520,6 @@ private struct ScreeningScrubber: View {
             @unknown default: break
             }
         }
-    }
-}
-
-private struct ScreeningPhoto {
-    let image: CGImage
-    let exif: String?
-
-    static func load(_ url: URL) -> Self? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
-        let extent = max(properties?[kCGImagePropertyPixelWidth as String] as? Int ?? 0,
-                         properties?[kCGImagePropertyPixelHeight as String] as? Int ?? 0)
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: extent > 0 ? extent : 8_192,
-            kCGImageSourceShouldCacheImmediately: true
-        ] as CFDictionary) else { return nil }
-        let exif = properties?[kCGImagePropertyExifDictionary as String] as? [String: Any]
-        var detail: [String] = []
-        if let f = exif?[kCGImagePropertyExifFNumber as String] as? Double { detail.append(String(format: "ƒ/%.1f", f)) }
-        if let time = exif?[kCGImagePropertyExifExposureTime as String] as? Double, time > 0 {
-            detail.append(time >= 1 ? String(format: "%.1fs", time) : String(format: "1/%.0fs", 1 / time))
-        }
-        if let iso = (exif?[kCGImagePropertyExifISOSpeedRatings as String] as? [Int])?.first { detail.append("ISO \(iso)") }
-        return Self(image: image, exif: detail.isEmpty ? nil : detail.joined(separator: " · "))
-    }
-}
-
-@MainActor final class CinemaScreeningPlayer: ObservableObject {
-    let player = AVPlayer()
-    @Published private(set) var time: Double = 0
-    @Published private(set) var duration: Double = 0
-    @Published private(set) var playing = false
-    @Published private(set) var speed = 1.0
-    private var token: Any?
-    private var url: URL?
-
-    init() {
-        token = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 15), queue: .main) { [weak self] position in
-            Task { @MainActor in self?.observePosition(position) }
-        }
-    }
-
-    deinit { if let token { player.removeTimeObserver(token) } }
-
-    func load(_ url: URL?) {
-        guard self.url != url else { return }
-        self.url = url
-        time = 0
-        duration = 0
-        playing = url != nil
-        player.pause()
-        player.replaceCurrentItem(with: url.map { AVPlayerItem(url: $0) })
-        if url != nil { player.playImmediately(atRate: Float(speed)) }
-    }
-
-    func togglePlayback() {
-        guard url != nil else { return }
-        playing.toggle()
-        if playing {
-            if duration > 0 && time >= duration - 0.04 { seek(0) }
-            player.playImmediately(atRate: Float(speed))
-        } else { player.pause() }
-    }
-
-    func seek(_ seconds: Double) {
-        time = max(0, seconds)
-        player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    }
-
-    func cycleSpeed() {
-        speed = speed == 0.5 ? 1 : speed == 1 ? 2 : 0.5
-        if playing { player.playImmediately(atRate: Float(speed)) }
-    }
-
-    private func observePosition(_ position: CMTime) {
-        guard url != nil, position.seconds.isFinite else { return }
-        time = max(0, position.seconds)
-        if let seconds = player.currentItem?.duration.seconds, seconds.isFinite { duration = seconds }
-        if duration > 0, time >= duration - 0.025, player.rate == 0 { playing = false }
     }
 }
 
@@ -628,6 +546,7 @@ private struct CinemaAVPlayerSurface: NSViewRepresentable {
 }
 
 struct CinemaMediaLibrary: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let channel: CinemaScreeningChannel
     let takes: [CinemaProxyTake]
     let objects: [GH7CardMediaObject]
@@ -648,7 +567,7 @@ struct CinemaMediaLibrary: View {
     var noExposedVideoNotice = GH7CardMediaFilter.noExposedVideoNotice
     var noExposedVideoAction = "查看场记代理"
     var openVideoFallback: (() -> Void)?
-    @State private var filter = GH7CardMediaFilter.all
+    @Binding var filter: GH7CardMediaFilter
     private var filteredObjects: [GH7CardMediaObject] { objects.filter { filter.includes($0.kind) } }
     private var showsNoVideoNotice: Bool {
         !loading && (filter.showsNoVideoNotice(in: objects) || (filter == .video && objects.isEmpty && error == nil))
@@ -713,6 +632,7 @@ struct CinemaMediaLibrary: View {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 110), spacing: 10), count: 4), spacing: 10) {
                             ForEach(filteredObjects) { item in photoCard(item) }
                         }
+                        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.panel, value: filter)
                         if showsNoVideoNotice {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(noExposedVideoNotice)
@@ -738,6 +658,7 @@ struct CinemaMediaLibrary: View {
         }
         .padding(17).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(CinemaColor.railOuter)
+        .animation(reduceMotion ? CinemaMotion.fade : CinemaMotion.hud, value: channel)
     }
 
     private func takeCard(_ take: CinemaProxyTake) -> some View {
@@ -765,7 +686,7 @@ struct CinemaMediaLibrary: View {
         }
         .background(CinemaColor.railInner)
         .clipShape(RoundedRectangle(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(CinemaColor.line) }
+        .modifier(CinemaMediaCardFeedback(radius: 9, selected: false))
     }
 
     private func photoCard(_ item: GH7CardMediaObject) -> some View {
@@ -781,7 +702,7 @@ struct CinemaMediaLibrary: View {
                 }
             }
             .padding(8).background(CinemaColor.railInner, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(CinemaColor.line) }
+            .modifier(CinemaMediaCardFeedback(radius: 8, selected: false))
             .contentShape(Rectangle())
         }.buttonStyle(CinemaButtonStyle())
     }
@@ -815,5 +736,27 @@ struct CinemaMediaLibrary: View {
         case 0x20001: return "卡 2"
         default: return String(format: "0x%08X", id)
         }
+    }
+}
+
+
+private struct CinemaMediaCardFeedback: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+    let radius: CGFloat
+    let selected: Bool
+
+    func body(content: Content) -> some View {
+        let motion = reduceMotion ? CinemaMotion.fade : CinemaMotion.hud
+        return content
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(selected ? CinemaColor.cinemaBlue : (hovered ? .white.opacity(0.26) : CinemaColor.line),
+                                  lineWidth: selected ? 1.25 : 1)
+                    .allowsHitTesting(false)
+            }
+            .onHover { hovered = $0 }
+            .animation(motion, value: hovered)
+            .animation(motion, value: selected)
     }
 }
