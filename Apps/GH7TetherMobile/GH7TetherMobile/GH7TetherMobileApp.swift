@@ -7,6 +7,8 @@ import UIKit
 struct GH7TetherMobileApp: App {
     @UIApplicationDelegateAdaptor(MobileLandscapeDelegate.self) private var landscapeDelegate
     @Environment(\.scenePhase) private var scenePhase
+    @State private var demo = MobileCinemaDemoLaunch.requested(
+        arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
     private let arguments = ProcessInfo.processInfo.arguments
 
     private var showcase: MobileCinemaShowcase? {
@@ -16,19 +18,22 @@ struct GH7TetherMobileApp: App {
     }
 
     private var offline: Bool {
-        arguments.contains("--offline") || arguments.contains("--offline-app-audit") ||
+        demo || arguments.contains("--offline") || arguments.contains("--offline-app-audit") ||
             arguments.contains("--offline-ui-showcase") || ProcessInfo.processInfo.environment["GH7_CONTROL_OFFLINE"] == "1"
     }
 
+    private var stagedLandscape: Bool { showcase == .ipadM1Focus || showcase?.ai == true }
     private var portraitShowcase: Bool { showcase == .ipadPortrait }
     private var tablet: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var forAudit: Bool {
-        arguments.contains("--offline-app-audit") || arguments.contains("--offline-ui-showcase")
+        arguments.contains("--offline-app-audit") || arguments.contains("--offline-ui-showcase") ||
+            ProcessInfo.processInfo.environment["GH7_CONTROL_VERIFY_STARTUP"] == "1"
     }
 
     var body: some Scene {
         WindowGroup {
-            MobileCinemaView(showcase: showcase, offline: offline)
+            MobileCinemaView(showcase: showcase, offline: offline, demo: demo, toggleDemo: { demo.toggle() })
+                .id(demo)
                 .preferredColorScheme(.dark)
                 .statusBarHidden(true)
                 .onChange(of: scenePhase) { _, phase in
@@ -44,7 +49,7 @@ struct GH7TetherMobileApp: App {
                     // Record after the root view's initial appearance.
                     for _ in 0..<12 {
                         try? await Task.sleep(for: .milliseconds(150))
-                        if tablet && !portraitShowcase, activeScene?.keyWindow != nil { break }
+                        if tablet && !portraitShowcase && !stagedLandscape && !demo, activeScene?.keyWindow != nil { break }
                         if let orientation = activeScene?.interfaceOrientation,
                            portraitShowcase ? orientation == .portrait : orientation.isLandscape { break }
                     }
@@ -58,7 +63,7 @@ struct GH7TetherMobileApp: App {
                         // The media room consumes the same completed local fixture.
                         try? await Task.sleep(for: .milliseconds(250))
                     }
-                    if showcase == .phoneMenuGenie || showcase?.settings == true {
+                    if showcase == .phoneMenuGenie || stagedLandscape || showcase?.settings == true {
                         try? await Task.sleep(for: .milliseconds(550))
                     }
                     if showcase != nil { captureShowcaseWindow() }
@@ -73,7 +78,7 @@ struct GH7TetherMobileApp: App {
     }
 
     private func requestOrientation() {
-        guard !tablet || portraitShowcase, let scene = activeScene else { return }
+        guard !tablet || portraitShowcase || stagedLandscape || demo, let scene = activeScene else { return }
         if portraitShowcase ? scene.interfaceOrientation == .portrait : scene.interfaceOrientation.isLandscape { return }
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         let requested: UIInterfaceOrientationMask = portraitShowcase ? .portrait : .landscapeRight
@@ -102,7 +107,7 @@ struct GH7TetherMobileApp: App {
     private func captureShowcaseWindow() {
         guard let window = activeScene?.keyWindow else { return }
         if portraitShowcase && window.bounds.height <= window.bounds.width { return }
-        if !tablet && window.bounds.width <= window.bounds.height { return }
+        if (!tablet || stagedLandscape) && window.bounds.width <= window.bounds.height { return }
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = window.screen.scale
@@ -122,14 +127,16 @@ struct GH7TetherMobileApp: App {
         let listeners = receiver.listenerStarts + transmitter.listenerStarts
         let connections = receiver.connectionStarts + transmitter.connectionStarts
         let displayWakeLocks = UIApplication.shared.isIdleTimerDisabled ? 1 : 0
+        let ai = GH7AIAudit.snapshot
         let passed = listeners == 0 && receiver.browserStarts == 0 && connections == 0 &&
             usb.transportInstances == 0 && usb.deviceBrowsers == 0 && usb.hardwareRequests == 0 &&
-            displayWakeLocks == 0
+            displayWakeLocks == 0 && ai.requests == 0 && ai.keychainAccesses == 0
         let report: [String: Any] = [
             "origin": "OFFLINE_MOBILE_STARTUP_AUDIT",
             "processIdentifier": ProcessInfo.processInfo.processIdentifier,
-            "showcase": showcase?.rawValue ?? "standby",
+            "showcase": showcase?.rawValue ?? (demo ? "demo" : "standby"),
             "passed": passed,
+            "aiRequests": ai.requests, "keychainAccesses": ai.keychainAccesses,
             "displayWakeLocks": displayWakeLocks,
             "transportInstances": usb.transportInstances, "deviceBrowsers": usb.deviceBrowsers,
             "hardwareRequests": usb.hardwareRequests,

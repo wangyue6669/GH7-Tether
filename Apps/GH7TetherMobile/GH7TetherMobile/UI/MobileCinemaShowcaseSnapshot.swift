@@ -20,6 +20,18 @@ extension GH7MobileWirelessSnapshot {
 
         var snapshot = Self()
         snapshot.fps = 30
+        snapshot.model = "DC-GH7"
+        snapshot.opticalMagnifyActive = false
+        snapshot.cameraMenuSupported = true
+        var workflow = GH7WorkflowSnapshot()
+        workflow.focalLengthMm = 25
+        workflow.cameraClock = GH7CameraClock(date: Date(timeIntervalSince1970: 1_796_280_600))
+        workflow.values = [
+            GH7WorkflowParameter.photoStyle.rawValue: 32, GH7WorkflowParameter.afMF.rawValue: 1,
+            GH7WorkflowParameter.focusMode.rawValue: 3, GH7WorkflowParameter.wbAB.rawValue: 0,
+            GH7WorkflowParameter.wbGM.rawValue: 0, GH7WorkflowParameter.lut1.rawValue: 0
+        ]
+        snapshot.workflow = workflow
         snapshot.recordingFormat = entries[0].recordingFormat
         snapshot.recordingCatalog = GH7RecordingFormatCatalog(currentFormatCode: 3, currentQualityID: 140,
             availableFormatCodes: [3, 2, 6, 7], allowedQualityIDs: entries.map(\.id), entries: entries)
@@ -31,7 +43,7 @@ extension GH7MobileWirelessSnapshot {
         snapshot.body.remainingRaw = 4963
         snapshot.setFixture(.shutterAngle, current: 18000, values: [9000, 12000, 14400, 17280, 18000, 21600, 23040, 27000, 35700])
         snapshot.setFixture(.aperture, current: 28, values: [14, 18, 20, 24, 28, 35, 40, 48, 56, 80, 110])
-        snapshot.setFixture(.iso, current: 640, values: [.max, 100, 200, 400, 500, 640, 800, 1000, 1600, 3200, 6400])
+        snapshot.setFixture(.iso, current: 320, values: [.max, 100, 200, 320, 400, 500, 640, 800, 1000, 1600, 3200, 6400])
         snapshot.setFixture(.whiteBalance, current: 0x8010, values: [2, 4, 0x8008, 0x8010, 0x8011])
         snapshot.setFixture(.colorTemperature, current: 5600, values: [3200, 4300, 5000, 5400, 5600, 6000, 6500, 7200])
         return snapshot

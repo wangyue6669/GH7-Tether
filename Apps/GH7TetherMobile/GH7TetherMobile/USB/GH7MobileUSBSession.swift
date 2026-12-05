@@ -77,6 +77,10 @@ final class GH7MobileUSBFrameFeed: ObservableObject {
     @Published fileprivate(set) var frame: CGImage?
 }
 
+enum MobileVerifiedExposureError: Error {
+    case unavailable, stale, unconfirmed
+}
+
 @MainActor
 final class GH7MobileUSBSession: ObservableObject {
     @Published private(set) var devices: [CameraDeviceDescriptor] = []
@@ -91,7 +95,7 @@ final class GH7MobileUSBSession: ObservableObject {
     var canStartFlowPlayback: Bool {
         phase == .streaming && flowStateActive && !stopping && !cardRequested && cardBrowsePhase == .idle &&
             state.recordingStart == nil && !state.menu && state.switchingQuality != true && !state.switchingRecordingFormat &&
-            !performingAction && actions.isEmpty
+            !performingAction && actions.isEmpty && verifiedExposure == nil && !exposureInFlight
     }
     var onPreviewJPEG: ((Data) -> Void)?
     var onDiagnostic: ((String) -> Void)?
@@ -146,13 +150,28 @@ final class GH7MobileUSBSession: ObservableObject {
     private var finishedRecordingPosters: [(stoppedAt: Double, image: CGImage)] = []
     private var performingAction = false
     private var actions: [GH7WirelessCommand] = []
+    private struct VerifiedExposure {
+        let id: UUID
+        let parameter: GH7ControlParameter
+        let expected: UInt32
+        let value: UInt32
+        let completion: CheckedContinuation<Void, Error>
+    }
+    private var verifiedExposure: VerifiedExposure?
+    private var exposureInFlight = false
     private var menuObservation = GH7MenuObservation()
     private var touchDown: (UInt16, UInt16)?
     private var focusMoving = false
+    @Published private(set) var cinemaFocus = GH7CinemaFocusState()
+    private var cinemaFocusScheduler = GH7CinemaFocusScheduler()
+    private var focusRevision = 0
+    private var focusWriteInFlight = false
+    private var cinemaStopPending = false
     private var autofocusAreaOpen = false
     private var state = GH7MobileWirelessSnapshot()
     private var workflow = GH7CameraWorkflow()
     private var bodyLog: FileHandle?
+    private(set) var diagnosticEntries: [String] = []
     private var flowRecovery = GH7FlowFrameRecovery()
     private var frameMetadataLog = GH7LiveViewMetadataLog()
     private var lastAudioPublishAt = -Double.infinity
@@ -296,6 +315,7 @@ final class GH7MobileUSBSession: ObservableObject {
         error = nil
         phase = .disconnecting
         actions.removeAll()
+        cancelVerifiedExposure()
     }
 
     func applicationPhaseChanged(background: Bool) {
@@ -325,9 +345,60 @@ final class GH7MobileUSBSession: ObservableObject {
     }
     #endif
 
+    private var cinemaFocusReady: Bool {
+        phase == .streaming && !stopping && !state.menu && opticalAvailable &&
+            !cardRequested && cardBrowsePhase == .idle && !flowPlayback.isEngaged &&
+            !state.switchingRecordingFormat && state.switchingQuality != true
+    }
+
+    func changeCinemaFocus(_ action: MobileFocusAction) {
+        guard cinemaFocusReady, cinemaFocus.isManualFocusMode else { return }
+        if action.interrupts(cinemaFocus) { cancelCinemaFocus() }
+        action.apply(to: &cinemaFocusScheduler, at: uptime)
+        publishCinemaFocus()
+    }
+
+    private func publishCinemaFocus() {
+        let next = cinemaFocusScheduler.state
+        if cinemaFocus != next { cinemaFocus = next }
+    }
+
+    private func cancelCinemaFocus(invalidate: Bool = false) {
+        let wasRacking = cinemaFocusScheduler.cancelActiveMotion()
+        if wasRacking || focusWriteInFlight || (invalidate && focusMoving) {
+            focusRevision += 1
+            cinemaStopPending = true
+        }
+        if invalidate || focusWriteInFlight { cinemaFocusScheduler.invalidatePosition() }
+        publishCinemaFocus()
+    }
+
+    private func serviceCinemaFocus(at time: Double) async throws -> Bool {
+        guard !cinemaStopPending, cinemaFocusReady, cinemaFocus.isManualFocusMode else { return false }
+        if cinemaFocusScheduler.advanceCompletion(at: time) { publishCinemaFocus() }
+        guard let step = cinemaFocusScheduler.nextCommand(at: time) else { return false }
+        let revision = focusRevision
+        focusWriteInFlight = true
+        defer { focusWriteInFlight = false }
+        focusMoving = true
+        do {
+            _ = try await exchange(MobileUSBCommand.focusEncoderPosition(step.target, speed: step.speed))
+            if revision == focusRevision, !stopping {
+                cinemaFocusScheduler.confirm(step.target)
+                publishCinemaFocus()
+            }
+        } catch GH7CameraError.responseCode(let code) {
+            cancelCinemaFocus(invalidate: true)
+            state.error = code == 0x201d ? GH7MonitorFeedback.manualFocusRequired : MobileUserNotice.rejected(code)
+            logDiagnostic(String(format: "电影跟焦 · 0x%04X", code))
+            publish()
+        }
+        return true
+    }
+
     func setOpticalMagnifyAvailable(_ available: Bool) {
         opticalAvailable = available
-        if !available { _ = send(.opticalMagnifyEnd) }
+        if !available { cancelCinemaFocus(invalidate: true); _ = send(.opticalMagnifyEnd) }
     }
 
     func beginFlowPlayback(_ clip: GH7FlowClipRecord) {
@@ -339,6 +410,12 @@ final class GH7MobileUSBSession: ObservableObject {
     func send(_ command: GH7WirelessCommand) -> Bool {
         guard phase == .streaming, command.valid, !stopping, !cardRequested, cardBrowsePhase == .idle,
               !flowPlayback.isEngaged else { return false }
+        switch command {
+        case .focus, .afOneshot, .touchAF, .menu(true), .opticalMagnifyStart,
+             .workflow(.set(.focusMode, _)), .workflow(.set(.afMF, _)):
+            cancelCinemaFocus(invalidate: true)
+        default: break
+        }
         if case let .opticalMagnifyMove(x, y) = command {
             guard opticalAvailable, opticalMode != nil, !state.menu else { return false }
             opticalMoves.offer(GH7OpticalPoint(x: x, y: y))
@@ -392,7 +469,7 @@ final class GH7MobileUSBSession: ObservableObject {
                 if try await pullFrame() { break }
                 try await sleep(0.030)
             }
-            guard frameFeed.frame != nil else { throw GH7CameraError.unverified("未收到可解码的 GH7 有线取景首帧。") }
+            guard frameFeed.frame != nil else { throw GH7CameraError.unverified("暂未收到相机画面，请确认相机未停留在菜单或回放界面。") }
             try await activateFlowStateIfNeeded()
             try await refreshOnConnect()
             try checkStop()
@@ -400,7 +477,7 @@ final class GH7MobileUSBSession: ObservableObject {
             publish()
             try await previewLoop()
         } catch {
-            if !stopping { self.error = error.localizedDescription }
+            if !stopping { self.error = MobileUserNotice.camera(error, fallback: "无法继续取景，请检查相机后重新连接。") }
         }
         await shutdown(client)
     }
@@ -478,6 +555,8 @@ final class GH7MobileUSBSession: ObservableObject {
     }
 
     private func logDiagnostic(_ message: String) {
+        diagnosticEntries.append(message)
+        if diagnosticEntries.count > 60 { diagnosticEntries.removeFirst() }
         onDiagnostic?(message)
         if client?.usesHardware == true { appendControlLog(["operation": message]) }
     }
@@ -498,7 +577,7 @@ final class GH7MobileUSBSession: ObservableObject {
             entry["timestamp"] = ISO8601DateFormatter().string(from: .now)
             try bodyLog?.write(contentsOf: JSONSerialization.data(withJSONObject: entry) + Data([0x0a]))
         } catch {
-            self.error = "机身命令日志未能写入：\(error.localizedDescription)"
+            onDiagnostic?("机身日志写入失败")
         }
     }
 
@@ -694,9 +773,18 @@ final class GH7MobileUSBSession: ObservableObject {
         var lastBattery = uptime
         var lastBackgroundRead = uptime
         while !stopping {
+            if cinemaStopPending {
+                cinemaStopPending = false
+                do { try await finishFocus() }
+                catch GH7CameraError.responseCode(let code) {
+                    logDiagnostic(String(format: "停止跟焦 · 0x%04X", code))
+                }
+            }
             if flowPlayback.isEngaged {
                 if !flowPlaybackOwnsWorker {
+                    cancelCinemaFocus(invalidate: true)
                     actions.removeAll()
+                    cancelVerifiedExposure()
                     automaticRefresh = nil
                     try await finishOpticalMagnification()
                     try await releaseTouch()
@@ -720,6 +808,7 @@ final class GH7MobileUSBSession: ObservableObject {
                 try await serviceCardBrowse()
                 continue
             }
+            let handledExposure = try await serviceVerifiedExposure()
             let nextAction: GH7WirelessCommand?
             if !actions.isEmpty {
                 nextAction = actions.removeFirst()
@@ -728,7 +817,7 @@ final class GH7MobileUSBSession: ObservableObject {
             } else {
                 nextAction = nil
             }
-            let handledAction = nextAction != nil
+            let handledAction = handledExposure || nextAction != nil
             if let action = nextAction {
                 performingAction = true
                 defer { performingAction = false }
@@ -739,7 +828,8 @@ final class GH7MobileUSBSession: ObservableObject {
                 }
                 do { try await perform(action) }
                 catch GH7CameraError.responseCode(let code) {
-                    state.error = String(format: "相机拒绝了该操作（0x%04X）。", code)
+                    state.error = MobileUserNotice.rejected(code)
+                    logDiagnostic(String(format: "相机拒绝操作 · 0x%04X", code))
                 }
                 publish()
             }
@@ -750,7 +840,9 @@ final class GH7MobileUSBSession: ObservableObject {
             let slack = 0.030 - (clock - beginning)
             let backgroundSlot = hasFrame && !handledAction && !state.menu &&
                 (slack >= 0.004 || clock - lastBackgroundRead >= 0.12)
-            if hasFrame && !state.menu, clock - lastStatus >= 0.9 &&
+            if backgroundSlot, try await serviceCinemaFocus(at: clock) {
+                lastBackgroundRead = clock
+            } else if hasFrame && !state.menu, clock - lastStatus >= 0.9 &&
                 (slack >= 0.008 || clock - lastStatus >= 1.02) {
                 let battery = uptime - lastBattery >= 15
                 try await refreshBody(battery: battery)
@@ -806,7 +898,9 @@ final class GH7MobileUSBSession: ObservableObject {
             return false
         }
         guard !cardRequested else { return true }
+        cancelCinemaFocus(invalidate: true)
         actions.removeAll()
+        cancelVerifiedExposure()
         cardRequested = true
         cardObjects = []
         cardError = nil
@@ -927,7 +1021,7 @@ final class GH7MobileUSBSession: ObservableObject {
             } else if (error as NSError).domain != NSCocoaErrorDomain {
                 throw error
             }
-            cardError = error.localizedDescription
+            cardError = MobileUserNotice.camera(error, fallback: "无法读取存储卡，请返回媒体页重试。")
         }
     }
 
@@ -1097,6 +1191,85 @@ final class GH7MobileUSBSession: ObservableObject {
             throw GH7CameraError.unverified("GH7 长时间未输出取景图像。")
         }
         return false
+    }
+
+    func verifiedExposureChoices(for parameter: GH7ControlParameter) -> [UInt32] {
+        guard exposureAvailable, (parameter != .shutterAngle || state.videoShutterMode),
+              (parameter != .shutterSpeed || !state.videoShutterMode) else { return [] }
+        return state.capabilities[parameter.rawValue]?.choices ?? []
+    }
+
+    private var exposureAvailable: Bool {
+        phase == .streaming && !stopping && !state.menu && opticalMode == nil &&
+            state.recordingStart == nil && state.switchingQuality != true && !state.switchingRecordingFormat &&
+            !cardRequested && cardBrowsePhase == .idle && !flowPlayback.isEngaged
+    }
+
+    func writeVerifiedExposure(_ parameter: GH7ControlParameter, expected: UInt32, value: UInt32) async throws {
+        try Task.checkCancellation()
+        guard exposureAvailable, !performingAction, !exposureInFlight, actions.isEmpty, verifiedExposure == nil else {
+            throw MobileVerifiedExposureError.unavailable
+        }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (completion: CheckedContinuation<Void, Error>) in
+                verifiedExposure = VerifiedExposure(id: id, parameter: parameter, expected: expected,
+                                                    value: value, completion: completion)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                if self?.verifiedExposure?.id == id { self?.cancelVerifiedExposure() }
+            }
+        }
+    }
+
+    private func cancelVerifiedExposure() {
+        let pending = verifiedExposure
+        verifiedExposure = nil
+        pending?.completion.resume(throwing: CancellationError())
+    }
+
+    private func serviceVerifiedExposure() async throws -> Bool {
+        guard let pending = verifiedExposure else { return false }
+        exposureInFlight = true
+        defer {
+            if verifiedExposure?.id == pending.id { verifiedExposure = nil }
+            exposureInFlight = false
+        }
+        let parameter = pending.parameter
+        do {
+            guard verifiedExposureChoices(for: parameter).contains(pending.value),
+                  state.parameters[parameter.rawValue] == pending.expected, actions.isEmpty else {
+                throw MobileVerifiedExposureError.stale
+            }
+            try await refreshExposureValue(parameter)
+            guard verifiedExposure?.id == pending.id else { return true }
+            guard exposureAvailable, actions.isEmpty, state.parameters[parameter.rawValue] == pending.expected else {
+                throw MobileVerifiedExposureError.stale
+            }
+            _ = try await exchange(MobileUSBCommand.write(parameter, value: pending.value))
+            try await refreshExposureValue(parameter)
+            publish()
+            guard state.parameters[parameter.rawValue] == pending.value else {
+                throw MobileVerifiedExposureError.unconfirmed
+            }
+            if verifiedExposure?.id == pending.id { pending.completion.resume() }
+        } catch {
+            publish()
+            if verifiedExposure?.id == pending.id { pending.completion.resume(throwing: error) }
+            if error is MobileVerifiedExposureError { return true }
+            if case GH7CameraError.responseCode = error { return true }
+            throw error
+        }
+        return true
+    }
+
+    private func refreshExposureValue(_ key: GH7ControlParameter) async throws {
+        guard let bytes = try await read(MobileUSBCommand.read(key)),
+              let values = try? MobileUSBStateParser.parameters(bytes), values[key] != nil else {
+            throw MobileVerifiedExposureError.unconfirmed
+        }
+        for (parameter, value) in values { state.parameters[parameter.rawValue] = value }
     }
 
     private func perform(_ command: GH7WirelessCommand) async throws {
@@ -1301,23 +1474,23 @@ final class GH7MobileUSBSession: ObservableObject {
         phase = .disconnecting
         if vendorAttempted {
             do { try await flowPlayback.shutdown(send: { try await self.exchange($0, cleanup: true) }, sleep: sleep) }
-            catch { if self.error == nil { self.error = error.localizedDescription } }
+            catch { logDiagnostic("相机关闭确认 · \(error.localizedDescription)") }
             do { try await finishOpticalMagnification(cleanup: true) }
-            catch { if self.error == nil { self.error = error.localizedDescription } }
+            catch { logDiagnostic("相机关闭确认 · \(error.localizedDescription)") }
             try? await releaseTouch()
             try? await endAF()
             try? await finishFocus()
             for command in [GH7CommandRecipes.liveView(start: false), MobileUSBCommand.monitorOff] {
                 do { _ = try await exchange(command, cleanup: true, liveViewCleanup: true) }
-                catch { if self.error == nil { self.error = error.localizedDescription } }
+                catch { logDiagnostic("相机关闭确认 · \(error.localizedDescription)") }
             }
             if flowStateActive {
                 do { _ = try await exchange(GH7FlowPlaybackCommand.flowState(false), cleanup: true) }
-                catch { if self.error == nil { self.error = error.localizedDescription } }
+                catch { logDiagnostic("相机关闭确认 · \(error.localizedDescription)") }
             }
             if state.usbMode == .flow {
                 do { _ = try await exchange(MobileUSBCommand.vendorClose, cleanup: true) }
-                catch { if self.error == nil { self.error = error.localizedDescription } }
+                catch { logDiagnostic("相机关闭确认 · \(error.localizedDescription)") }
             }
         }
         await close(client)
@@ -1347,6 +1520,7 @@ final class GH7MobileUSBSession: ObservableObject {
             quarantinedClient = client
             error = "USB 会话关闭超时。请等待相机响应，或拔插 USB 后重试。"
         }
+        cancelVerifiedExposure()
         self.client = nil
         scan = nil
         worker = nil
@@ -1371,6 +1545,11 @@ final class GH7MobileUSBSession: ObservableObject {
         opticalMode = nil
         opticalMoves = GH7OpticalMoveThrottle()
         opticalAvailable = true
+        cinemaFocusScheduler = GH7CinemaFocusScheduler()
+        focusRevision += 1
+        cinemaStopPending = false
+        focusWriteInFlight = false
+        publishCinemaFocus()
         frameTimes.removeAll()
         nextTransactionID = 1
         vendorAttempted = false
@@ -1407,6 +1586,10 @@ final class GH7MobileUSBSession: ObservableObject {
     private func publish() {
         state.cameraMenuSupported = cameraMenuSupported
         state.workflow = workflow.state
+        let manual = workflow.state.value(.afMF).map { $0 == 1 } ?? (workflow.state.value(.focusMode) == 3)
+        if !manual, cinemaFocus.isManualFocusMode { cancelCinemaFocus(invalidate: true) }
+        cinemaFocusScheduler.setManualFocusMode(manual)
+        publishCinemaFocus()
         state.opticalFocus = opticalFocus
         state.opticalMagnifyActive = opticalMode != nil
         state.canChangeRecordingFormat = phase == .streaming && !state.menu && state.recordingStart == nil

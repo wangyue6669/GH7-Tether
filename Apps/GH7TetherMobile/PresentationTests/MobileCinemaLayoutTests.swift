@@ -337,3 +337,25 @@ extension MobileCinemaLayoutTests {
         XCTAssertEqual(motion.position, 3)
     }
 }
+
+final class MobileCinemaDemoLaunchTests: XCTestCase {
+    func testLaunchFlagAndEnvironmentAreExplicitOptIns() {
+        XCTAssertTrue(MobileCinemaDemoLaunch.requested(arguments: ["GH7TetherMobile", "--demo"], environment: [:]))
+        XCTAssertTrue(MobileCinemaDemoLaunch.requested(arguments: [], environment: ["GH7_CONTROL_DEMO": "1"]))
+        XCTAssertFalse(MobileCinemaDemoLaunch.requested(arguments: ["--offline"], environment: ["GH7_CONTROL_DEMO": "0"]))
+    }
+
+    func testDemoEntryRequiresDisconnectedSession() {
+        XCTAssertTrue(MobileCinemaDemoLaunch.canEnter(usbIdle: true, wirelessActive: false, awaitingConnection: false))
+        XCTAssertFalse(MobileCinemaDemoLaunch.canEnter(usbIdle: false, wirelessActive: false, awaitingConnection: false))
+        XCTAssertFalse(MobileCinemaDemoLaunch.canEnter(usbIdle: true, wirelessActive: true, awaitingConnection: false))
+        XCTAssertFalse(MobileCinemaDemoLaunch.canEnter(usbIdle: true, wirelessActive: false, awaitingConnection: true))
+    }
+
+    func testStandbyLabelUsesDetectedModelWithGenericFallback() {
+        XCTAssertEqual(MobileCinemaDemoLaunch.cameraName("Panasonic LUMIX DC-GH7"), "DC-GH7")
+        XCTAssertEqual(MobileCinemaDemoLaunch.cameraName(" dc-g9m2 "), "DC-G9M2")
+        XCTAssertEqual(MobileCinemaDemoLaunch.cameraName(nil), "相机")
+        XCTAssertEqual(MobileCinemaDemoLaunch.cameraName("LUMIX"), "相机")
+    }
+}

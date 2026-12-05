@@ -674,11 +674,11 @@ final class GH7MobileWirelessSession: ObservableObject {
         guard browserID == browser else { return }
         switch state {
         case .ready: lastError = nil
-        case .failed(let error):
+        case .failed:
             stopDiscovery()
-            lastError = "无法发现无线主机（\(error.localizedDescription)）。"
-        case .waiting(let error):
-            lastError = "等待局域网权限或网络连接（\(error.localizedDescription)）。"
+            lastError = "无法查找无线主机，请检查网络后重试。"
+        case .waiting:
+            lastError = "请连接网络并允许本地网络访问。"
         case .cancelled:
             stopDiscovery()
         default: break

@@ -9,10 +9,9 @@ extension GH7WorkflowDrawer {
     var title: String {
         switch self {
         case .lut: return "照片格调"
-        case .lens: return "镜头"
         case .tint: return "白平衡色调"
         case .guides: return "构图参考线与水平仪"
-        case .body: return "GH7 机身快捷"
+        case .body: return "机身快捷"
         }
     }
 }
@@ -29,7 +28,7 @@ struct GH7LUTBadge: View {
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .padding(.horizontal, 5).padding(.vertical, 3)
                 .foregroundStyle(.white)
-                .background(active ? Color(red: 0.78, green: 0.15, blue: 0.15) : .clear,
+                .background(active ? MobileCinemaGlass.blue : .clear,
                             in: RoundedRectangle(cornerRadius: 4))
                 .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(active ? 0 : 0.38)) }
                 .frame(minHeight: 30)
@@ -44,28 +43,19 @@ struct GH7LUTBadge: View {
 struct GH7WorkflowReadout: View {
     let title: String
     let value: String
-    let badge: String?
     let compact: Bool
-    let action: () -> Void
-
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: compact ? 2 : 4) {
-                HStack(spacing: 3) {
-                    Text(title).font(.system(size: compact ? 8 : 10)).foregroundStyle(.white.opacity(0.60))
-                    if let badge {
-                        Text(badge).font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 3).background(.blue.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-                    }
-                }
-                Text(value).font(.system(size: compact ? 12 : 16, weight: .semibold, design: .monospaced))
-                    .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
-            }
-            .foregroundStyle(.white).fixedSize(horizontal: true, vertical: false)
-            .frame(minHeight: compact ? 26 : 38).contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+            Text(title).font(.system(size: compact ? 8 : 10)).foregroundStyle(.white.opacity(0.6))
+            Text(value).font(.system(size: compact ? 12 : 16, weight: .semibold, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.7).monospacedDigit()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title) \(value)")
+        .foregroundStyle(.white)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(minHeight: compact ? 26 : 38)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }
 
@@ -89,10 +79,7 @@ struct GH7WorkflowPanel: View {
         #if os(macOS)
         content
         #else
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        content
-            .background(Color(red: 0.045, green: 0.054, blue: 0.07).opacity(0.96), in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.5).allowsHitTesting(false) }
+        content.mobileCinemaGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
         #endif
     }
 
@@ -108,9 +95,8 @@ struct GH7WorkflowPanel: View {
             }
             if drawer == .lut { GH7PhotoStyleGrid(state: state, editable: editable, restoreLUT: $restoreLUT, perform: perform) }
             else { options }
-            if let feedback = state?.feedback, drawer != .guides,
-               !(drawer == .body && state?.setupResponse != nil && feedback.contains("远程关背屏")) {
-                Text(feedback).font(.system(size: 10)).foregroundStyle(.white.opacity(0.73))
+            if let feedback = state?.feedback, drawer != .guides {
+                Text(MobileUserNotice.plain(feedback)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.73))
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
@@ -120,18 +106,6 @@ struct GH7WorkflowPanel: View {
 
     @ViewBuilder private var options: some View {
         switch drawer {
-        case .lens:
-            Text(state?.focalLengthMm.flatMap { $0 > 0 ? "\($0) mm" : nil } ?? "--mm")
-                .font(.system(size: 20, weight: .semibold, design: .monospaced))
-            let tele = state?.tele
-            let enabledValue: UInt32 = tele == .movieTele ? 4097 : 2
-            let offValue: UInt32 = tele == .movieTele ? 4096 : 0
-            let target = state?.exTeleEnabled == true ? offValue : enabledValue
-            GH7WorkflowPill(title: "1.4× 扩展长焦", selected: state?.exTeleEnabled == true,
-                            enabled: editable && tele.flatMap { state?.choice($0)?.permits(target) } == true) {
-                if let tele { perform(.set(tele, target)) }
-            }
-            if tele == nil { note("相机当前模式未提供扩展长焦档位。") }
         case .tint:
             axis("G–M", parameter: .wbGM)
             axis("A–B", parameter: .wbAB)
@@ -165,21 +139,8 @@ struct GH7WorkflowPanel: View {
                 }
             }
         case .body:
-            HStack {
-                GH7WorkflowPill(title: state?.lcdVisible == false ? "开启背屏" : "关背屏降发热",
-                                selected: state?.lcdVisible == false,
-                                enabled: editable && state?.canChangeLCD != false) {
-                    perform(.setLCDVisible(state?.lcdVisible == false))
-                }
-                if state?.setupResponse == nil && state?.lcdVisible == nil { note("实机探测") }
-                GH7WorkflowPill(title: clockButtonTitle, selected: false,
-                                enabled: editable && state?.cameraClock != nil) { perform(.syncClock(GH7CameraClock())) }
-            }
-            if let code = state?.setupResponse {
-                note(String(format: "GH7 固件当前模式未开放远程关背屏（码 0x%04X）。", code))
-            } else if state?.lcdReadbackConfirmed == false {
-                note("背屏命令已获相机确认，未返回可见性读数。")
-            }
+            GH7WorkflowPill(title: clockButtonTitle, selected: false,
+                            enabled: editable && state?.cameraClock != nil) { perform(.syncClock(GH7CameraClock())) }
             if let clock = state?.cameraClock {
                 note(String(format: "机身时间 %04d-%02d-%02d %02d:%02d",
                             Int(clock.year), Int(clock.month), Int(clock.day), Int(clock.hour), Int(clock.minute)))
@@ -428,7 +389,7 @@ struct GH7WorkflowFocusControls: View {
                 GH7WorkflowPill(title: "绿框", selected: state?.focusBoxesEnabled == true,
                                 enabled: editable && state != nil) { send(.focusBoxes(state?.focusBoxesEnabled != true)) }
             }
-            if let feedback = state?.feedback { Text(feedback).font(.system(size: 10)).foregroundStyle(.white.opacity(0.7)) }
+            if let feedback = state?.feedback { Text(MobileUserNotice.plain(feedback)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.7)) }
         }
     }
 

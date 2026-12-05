@@ -89,7 +89,7 @@ final class GH7MobileWirelessTransmitter: ObservableObject {
             Self.offlineCounters.listenerStarts += 1
             service.start(queue: .global(qos: .userInitiated))
         } catch {
-            lastError = "无法启动无线发射（\(error.localizedDescription)）。"
+            lastError = "无法启动无线发射，请检查网络设置。"
         }
     }
 
@@ -156,10 +156,10 @@ final class GH7MobileWirelessTransmitter: ObservableObject {
         guard serviceID == token else { return }
         switch state {
         case .ready: lastError = nil
-        case .waiting(let error): lastError = "等待局域网权限或网络连接（\(error.localizedDescription)）。"
+        case .waiting: lastError = "请连接网络并允许本地网络访问。"
         case .failed(let error):
             stop()
-            lastError = "无线发射已停止（\(error.localizedDescription)）。"
+            lastError = "无线发射已停止，请检查网络后重试。"
         case .cancelled: stop()
         default: break
         }

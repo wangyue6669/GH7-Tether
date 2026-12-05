@@ -167,7 +167,7 @@ final class GH7CameraWorkflowTests: XCTestCase {
             XCTAssertEqual(requests.map(\.opcode), [0x940a, 0x940b])
             XCTAssertEqual(requests.last?.outData, try tlv(0x08000018, words([0])))
             XCTAssertEqual(engine.state.lcdVisible, true)
-            XCTAssertTrue(engine.state.feedback?.contains(String(format: "0x%04X", code)) == true)
+            XCTAssertEqual(engine.state.feedback, "当前拍摄模式下无法调整背屏。")
         }
         var clockReads = 0
         try await engine.perform(.syncClock(clock), video: true) { recipe in
@@ -202,7 +202,7 @@ final class GH7CameraWorkflowTests: XCTestCase {
         }
         XCTAssertEqual(selectors, [[0x03000091], [0x03000092], [0x03000093]])
         XCTAssertFalse(engine.whiteBalanceInFlight)
-        XCTAssertTrue(engine.state.feedback?.contains("0x201D") == true)
+        XCTAssertEqual(engine.state.feedback, MobileUserNotice.rejected(0x201d))
     }
 
     func testOldSnapshotsAndWorkflowCommandCodable() throws {
@@ -243,7 +243,7 @@ final class GH7CameraWorkflowTests: XCTestCase {
         XCTAssertEqual(packets.map(\.opcode), [0x9403])
         XCTAssertEqual(packets.first?.outData, try tlv(0x02000054, words([0x8009])))
         XCTAssertEqual(engine.state.value(.wbGM), 0)
-        XCTAssertTrue(engine.state.feedback?.contains("当前 WB 模式不支持色偏（0x201D）") == true)
+        XCTAssertEqual(engine.state.feedback, "当前白平衡模式不支持调整色偏。")
         try await engine.perform(.set(.wbGM, 0x800a), video: true) { _ in XCTFail("±10 is outside the fallback"); return Data() }
     }
 

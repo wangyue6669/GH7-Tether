@@ -290,7 +290,7 @@ private struct GH7FlowClipPoster: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onReceive(playback.$notice) { toastError = $0 }
+        .onReceive(playback.$notice) { toastError = $0.map { MobileUserNotice.plain($0, fallback: "当前回放操作不可用，请重试。") } }
         .task(id: toastError) {
             guard toastError != nil else { return }
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
@@ -328,7 +328,7 @@ private struct GH7FlowClipPoster: View, Equatable {
                 }
                 Spacer()
                 if let notice = playback.notice {
-                    Text(notice).font(.caption).padding(6).background(.black.opacity(0.85), in: Capsule())
+                    Text(MobileUserNotice.plain(notice, fallback: "当前回放操作不可用，请重试。")).font(.caption).padding(6).background(.black.opacity(0.85), in: Capsule())
                 }
                 if showClips {
                     GH7FlowClipLibrary(playback: playback, flowMode: true, enabled: enabled, drawer: true) {

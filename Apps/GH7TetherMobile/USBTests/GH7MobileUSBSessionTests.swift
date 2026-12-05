@@ -551,6 +551,53 @@ final class GH7MobileUSBSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testOpticalMagnificationWorksAfterDisconnectFromMedia() async throws {
+        let mock = try MockUSBClient()
+        let session = GH7MobileUSBSession(makeClient: { mock }, sleep: { _ in await Task.yield() })
+        session.startDiscovery()
+        try await waitUntil { session.devices == [mock.device] }
+        session.connect(mock.device)
+        try await waitUntil { session.phase == .streaming && session.frameFeed.frame != nil }
+        session.setOpticalMagnifyAvailable(false)
+        session.disconnect()
+        try await waitUntil { session.phase == .idle }
+
+        session.startDiscovery()
+        try await waitUntil { session.devices == [mock.device] }
+        session.connect(mock.device)
+        try await waitUntil { session.phase == .streaming && session.frameFeed.frame != nil }
+        XCTAssertTrue(session.send(.opticalMagnifyStart(x: 500, y: 500)))
+        try await waitUntil { session.snapshot?.opticalMagnifyActive == true }
+        session.disconnect()
+        try await waitUntil { session.phase == .idle }
+    }
+
+    @MainActor
+    func testConfirmedExposureRejectsStaleChoicesAndReadsBackApplyAndUndo() async throws {
+        let mock = try MockUSBClient()
+        let session = GH7MobileUSBSession(makeClient: { mock }, sleep: { _ in await Task.yield() })
+        session.startDiscovery()
+        try await waitUntil { session.devices == [mock.device] }
+        session.connect(mock.device)
+        try await waitUntil { session.verifiedExposureChoices(for: .iso) == [100, 200] }
+        let tag = GH7ControlParameter.iso.rawValue
+        do {
+            try await session.writeVerifiedExposure(.iso, expected: 200, value: 100)
+            XCTFail("A stale value must not write")
+        } catch MobileVerifiedExposureError.stale {}
+        XCTAssertFalse(mock.requests.contains { $0.opcode == 0x9403 })
+
+        try await session.writeVerifiedExposure(.iso, expected: 100, value: 200)
+        XCTAssertEqual(session.snapshot?.parameters[tag], 200)
+        try await session.writeVerifiedExposure(.iso, expected: 200, value: 100)
+        XCTAssertEqual(session.snapshot?.parameters[tag], 100)
+        XCTAssertEqual(mock.requests.filter { $0.opcode == 0x9403 }.count, 2)
+        XCTAssertEqual(mock.maxConcurrent, 1)
+        session.disconnect()
+        try await waitUntil { session.phase == .idle }
+    }
+
+    @MainActor
     func testDiscoveryStopRetainsAdapterUntilFrameworkClose() async throws {
         let mock = try MockUSBClient()
         mock.holdClose = true

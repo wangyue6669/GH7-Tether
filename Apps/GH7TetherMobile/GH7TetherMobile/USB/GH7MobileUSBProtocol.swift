@@ -181,6 +181,16 @@ enum MobileUSBCommand {
     }
 
     static func menu(open: Bool) throws -> GH7CommandRecipe { try GH7CommandRecipes.menu(open: open) }
+    static func focusEncoderPosition(_ position: Int32, speed: UInt32) throws -> GH7CommandRecipe {
+        guard GH7FocusEncoderScale.travel.contains(position), speed <= 5 else {
+            throw GH7CameraError.unsupported("无法移到此焦点。")
+        }
+        var value = Data()
+        PTPCodec.append(UInt32(bitPattern: position), to: &value)
+        PTPCodec.append(speed, to: &value)
+        return try autofocusRecipe(tag: 0x03010032, value: value)
+    }
+
     static func focus(_ direction: FocusDrive) throws -> GH7CommandRecipe { try GH7CommandRecipes.focus(direction) }
     static let capturePhoto = GH7CommandRecipes.captureSinglePhoto
     static let startRecording = GH7CommandRecipes.movieStart()
@@ -445,6 +455,10 @@ extension MobileUSBCommand {
             case 0x09000023, 0x09000024, 0x030000a1: return value.count == 4
             case 0x03000026: return value.count == 6
             case 0x03010011: return value.count == 2
+            case 0x03010032:
+                guard value.count == 8, let target = try? PTPCodec.uint32(value, at: 0),
+                      let speed = try? PTPCodec.uint32(value, at: 4) else { return false }
+                return GH7FocusEncoderScale.travel.contains(Int32(bitPattern: target)) && speed <= 5
             case 0x030000D1:
                 guard value.count == 6, let assist = try? PTPCodec.uint16(value, at: 0),
                       GH7OpticalMagnificationCommands.Assist(rawValue: assist) != nil else { return false }

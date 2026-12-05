@@ -5,7 +5,12 @@ import SwiftUI
 import UIKit
 
 enum MobileCinemaShowcase: String {
+    case ipadM2AI = "m2-ipad-ai"
+    case iphoneM2AI = "m2-iphone-ai"
+    case iphoneM2AIMax = "m2-iphone-ai-max"
     case ipadConnect = "ipad-connect"
+    case ipadM1Focus = "m1-ipad-glass-focus"
+    case phoneM1Monitor = "m1-iphone-monitor"
     case ipadLive = "ipad-live"
     case iphoneLive = "iphone-live"
     case iphoneDial = "iphone-dial"
@@ -39,13 +44,15 @@ enum MobileCinemaShowcase: String {
     case ipadPortrait = "ipad-portrait-safe"
     case phoneBootMidflight = "iphone-boot-midflight"
 
+    var ai: Bool { self == .ipadM2AI || self == .iphoneM2AI || self == .iphoneM2AIMax }
+
     var clean: Bool { self == .ipadClean || self == .iphoneClean }
     var settings: Bool { self == .phoneCinemaSettings || self == .iphoneLocalePK }
     var media: Bool { self == .ipadMedia || self == .ipadMediaCN }
 
     var tablet: Bool {
         switch self {
-        case .iphoneLive, .iphoneDial, .iphoneIdenticalDial, .phoneCameraMenu, .phoneHostCapsule,
+        case .iphoneM2AI, .iphoneM2AIMax, .phoneM1Monitor, .iphoneLive, .iphoneDial, .iphoneIdenticalDial, .phoneCameraMenu, .phoneHostCapsule,
              .phoneCompactDial, .phoneMenuGenie, .phoneUSBConnect, .phoneUSBLive, .phoneUSBHost,
              .phoneTransmitterIdle, .phoneTransmitterActive, .phoneGuideScope, .phoneDockAudio,
              .phoneCinemaSettings, .phoneCinemaMF, .iphoneClean, .iphoneLocalePK, .iphoneLoupe, .phoneBootMidflight: false
@@ -73,6 +80,11 @@ enum MobileCinemaShowcase: String {
 
 @MainActor struct MobileCinemaView: View {
     let showcase: MobileCinemaShowcase?
+    let demo: Bool
+    let toggleDemo: (() -> Void)?
+    @State private var demoSnapshot: GH7MobileWirelessSnapshot?
+    @State private var demoFocus = GH7CinemaFocusScheduler()
+    @State private var selectedCameraName: String?
     private let offline: Bool
     @AppStorage("keepScreenAwake") private var keepScreenAwake = true
     @AppStorage("autoClearProxyOnExit") private var autoClearProxyOnExit = true
@@ -86,6 +98,8 @@ enum MobileCinemaShowcase: String {
     @State private var peerArrivalNotice: UUID?
     @State private var scope = MobileWaveformFeed()
     @State private var recorder: MobileProxyRecorder
+    @StateObject private var aiAssistant: MobileAIController
+    @State private var aiSettings = false
     @State private var frameSize: CGSize = .zero
     @State private var linkCadence = MobileLinkCadence()
     @State private var remainingReference: UInt32 = 0
@@ -141,6 +155,7 @@ enum MobileCinemaShowcase: String {
     @State private var gateWaiting = false
     @State private var pendingGateFormat: CinemaGateFormat?
     @State private var fixture: CGImage?
+    @State private var demoMenuFrame: CGImage?
     @State private var focusPoint: CGPoint?
     @State private var notice: String?
     @State private var noticeTask: Task<Void, Never>?
@@ -157,11 +172,28 @@ enum MobileCinemaShowcase: String {
         let timestamp = Date()
     }
 
-    init(showcase: MobileCinemaShowcase? = nil, offline: Bool = false) {
+    init(showcase: MobileCinemaShowcase? = nil, offline: Bool = false, demo: Bool = false,
+         toggleDemo: (() -> Void)? = nil) {
         self.showcase = showcase
-        _openingPending = State(initialValue: showcase == nil &&
+        self.demo = demo
+        self.toggleDemo = toggleDemo
+        let offline = GH7MobileWirelessSession.isOffline(offline || demo || showcase != nil)
+        _aiAssistant = StateObject(wrappedValue: MobileAIController(previewOnly: offline))
+        let demoTablet = showcase?.tablet ?? (UIDevice.current.userInterfaceIdiom == .pad)
+        _demoSnapshot = State(initialValue: demo ? .mobileUIFixture(tablet: demoTablet) : nil)
+        var focus = GH7CinemaFocusScheduler()
+        if demo || showcase == .ipadM1Focus || showcase == .phoneCinemaMF || showcase == .iphoneLoupe {
+            focus.setManualFocusMode(true)
+            focus.confirm(1150)
+            focus.setBookmark(.a)
+            focus.confirm(2370)
+            focus.setBookmark(.b)
+            focus.confirm(1800)
+        }
+        _demoFocus = State(initialValue: focus)
+        _openingPending = State(initialValue: !demo && showcase == nil &&
             MobileCinemaBootPlayback.shouldAutoplay(arguments: ProcessInfo.processInfo.arguments))
-        self.offline = GH7MobileWirelessSession.isOffline(offline || showcase != nil)
+        self.offline = offline
         _recorder = State(initialValue: MobileProxyRecorder(offline: offline || showcase != nil))
         _peakEnabled = State(initialValue: showcase?.settings == true || showcase == .ipadPortrait)
         _monitorPresentation = State(initialValue: MobileMonitorPresentation(clean: showcase?.clean == true))
@@ -181,7 +213,7 @@ enum MobileCinemaShowcase: String {
         case .ipadFormat: start = .format
         case .ipadMedia, .ipadMediaCN: start = .media
         case .phoneCinemaSettings, .iphoneLocalePK: start = .settings
-        case .phoneCinemaMF: start = .focus
+        case .phoneCinemaMF, .ipadM1Focus: start = .focus
         default: start = nil
         }
         _panel = State(initialValue: start)
@@ -224,11 +256,11 @@ enum MobileCinemaShowcase: String {
 
     private var tablet: Bool { showcase?.tablet ?? (UIDevice.current.userInterfaceIdiom == .pad) }
     private var inMonitor: Bool {
-        MobileMediaRoute.showsMonitor(connected: monitorVisible, showcaseLive: showcase?.live == true,
+        MobileMediaRoute.showsMonitor(connected: monitorVisible, showcaseLive: demo || showcase?.live == true,
                                      mediaOpen: panel == .media)
     }
     private var hasCameraChrome: Bool {
-        MobileMediaRoute.showsConnectionRail(connected: monitorVisible, showcaseLive: showcase?.live == true)
+        MobileMediaRoute.showsConnectionRail(connected: monitorVisible, showcaseLive: demo || showcase?.live == true)
     }
     private var opticalClosing: Bool { opticalReveal.flight?.direction == .closing }
     private var activeTransport: MobileCinemaTransport? {
@@ -244,22 +276,23 @@ enum MobileCinemaShowcase: String {
         mediaPolicy.resolve(mediaSource ?? mediaPolicy.defaultSource)
     }
     private var displayedTransport: MobileCinemaTransport {
-        showcase?.wired == true ? .cable : monitorTransport ?? activeTransport ?? .wifi
+        demo || showcase?.wired == true ? .cable : monitorTransport ?? activeTransport ?? .wifi
     }
     private var canWrite: Bool {
-        showcase?.live == true || activeTransport == .cable || session.connectedPeer?.permission == .master
+        demo || showcase?.live == true || activeTransport == .cable || session.connectedPeer?.permission == .master
     }
     private var magnified: Bool { snapshot?.opticalMagnifyActive == true }
     private var canMagnify: Bool {
-        !offline && showcase == nil && canWrite && activeTransport != nil && !menuOpen &&
+        (demo || (!offline && showcase == nil && activeTransport != nil)) && canWrite && !menuOpen &&
             menuIntent == nil && snapshot?.switchingRecordingFormat != true &&
             snapshot?.switchingQuality != true &&
             panel != .media && panel != .settings && panel != .workflow(.body) && snapshot?.opticalMagnifyActive != nil &&
             currentFrame != nil
     }
 
-    private var currentFrame: CGImage? { activeTransport == .cable ? usb.frameFeed.frame : session.frame }
+    private var currentFrame: CGImage? { demo ? fixture : (activeTransport == .cable ? usb.frameFeed.frame : session.frame) }
     private var snapshot: GH7MobileWirelessSnapshot? {
+        if demo { return demoSnapshot }
         if showcase == .ipadAudioTally { return Self.tallySnapshot }
         if showcase == .ipadPortrait { return Self.portraitSnapshot }
         if showcase == .phoneGuideScope || showcase == .phoneDockAudio { return Self.meterAlignmentSnapshot }
@@ -272,14 +305,22 @@ enum MobileCinemaShowcase: String {
         return snapshot?.recordingStart
     }
     private var roleMotion: Animation { reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.78) }
-    private let recLive = Color(red: 1, green: 45 / 255, blue: 45 / 255)
+    private let recLive = MobileCinemaGlass.red
     private let recIdle = Color(red: 158 / 255, green: 23 / 255, blue: 20 / 255)
     private var menuOpen: Bool { snapshot?.menu == true }
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.48, dampingFraction: 0.81) }
-    private var blue: Color { .init(red: 45 / 255, green: 127 / 255, blue: 249 / 255) }
+    private var blue: Color { MobileCinemaGlass.blue }
     private var panelBackground: Color { .init(red: 13 / 255, green: 16 / 255, blue: 23 / 255) }
 
     private var peakingColor: MobilePeakingColor { showcase?.settings == true ? .red : preferredPeakingColor }
+
+    private var aiSimulated: Bool { demo || showcase?.ai == true }
+    private var allowsAI: Bool {
+        (aiSimulated || (!offline && activeTransport != nil && inMonitor)) &&
+            !opticalClosing && !flowPlaybackPresented && !monitorPresentation.clean && !menuOpen &&
+            menuIntent?.open != true && !magnified && snapshot?.switchingQuality != true &&
+            snapshot?.switchingRecordingFormat != true
+    }
 
     private var holdsDisplayAwake: Bool {
         MobileDisplayWakePolicy.shouldHold(enabled: keepScreenAwake, offline: offline,
@@ -289,6 +330,7 @@ enum MobileCinemaShowcase: String {
 
     var body: some View {
         withTransmitter(withVisualEffects(cinematicScene))
+            .sheet(isPresented: $aiSettings) { MobileAISettingsView(offline: offline) }
             .onAppear {
                 if openingPending { playOpening() }
             }
@@ -344,7 +386,7 @@ enum MobileCinemaShowcase: String {
         .statusBarHidden()
     }
 
-    private var cinematicScene: some View {
+    private var cameraSessionEvents: some View {
         stageCanvas
         .modifier(MobileCinemaMediaEvents(wireless: session, usb: usb, mode: snapshot?.usbMode,
             onFrame: { frame, transport in
@@ -396,8 +438,12 @@ enum MobileCinemaShowcase: String {
         .onChange(of: snapshot?.body.remainingRaw) { _, remaining in
             if let remaining, remaining < UInt32.max - 1 { remainingReference = max(remainingReference, remaining) }
         }
+        .onChange(of: allowsAI) { _, available in
+            if !available { aiAssistant.close() }
+        }
         .onChange(of: panel) { previous, next in
-            guard showcase == nil else { return }
+            if next != nil { aiAssistant.close() }
+            guard showcase == nil, !demo else { return }
             let camera = next != .media && next != .settings && next != .workflow(.body)
             usb.setOpticalMagnifyAvailable(camera)
             if !camera && previous != .media && previous != .settings && activeTransport == .wifi &&
@@ -405,6 +451,10 @@ enum MobileCinemaShowcase: String {
                 _ = send(.opticalMagnifyEnd)
             }
         }
+    }
+
+    private var cinematicScene: some View {
+        cameraSessionEvents
         .onChange(of: magnified) { _, active in
             if active { focusPoint = nil }
         }
@@ -443,6 +493,7 @@ enum MobileCinemaShowcase: String {
         .onChange(of: scenePhase) { _, phase in
             let background = phase == .background
             if background {
+                aiAssistant.close()
                 stopTransmission()
                 resumeUSBDiscoveryAfterClose = false
                 if usb.phase == .discovering || usb.phase == .connecting {
@@ -455,6 +506,7 @@ enum MobileCinemaShowcase: String {
             usb.applicationPhaseChanged(background: background)
         }
         .onDisappear {
+            aiAssistant.resetSession()
             liveFrames.clear()
             liveSnapshots.clear()
             frozenSnapshot = nil
@@ -465,6 +517,11 @@ enum MobileCinemaShowcase: String {
             focusTask?.cancel()
         }
         .task { await prepareShowcase() }
+        .task(id: demoFocus.state.activeRack?.beganAt) {
+            guard let rack = demoFocus.state.activeRack else { return }
+            do { try await Task.sleep(for: .seconds(rack.duration)) } catch { return }
+            if demoFocus.state.activeRack == rack { demoFocus.confirm(rack.target) }
+        }
     }
 
     private func recordingChanged(_ previous: Date?, _ now: Date?) {
@@ -587,7 +644,7 @@ enum MobileCinemaShowcase: String {
         if enabled {
             guard usb.phase == .streaming, let snapshot = usb.snapshot else { return }
             transmitter.start(name: UIDevice.current.name, kind: tablet ? .ipad : .iphone,
-                              usbStreaming: true, cameraModel: snapshot.model ?? "DC-GH7",
+                              usbStreaming: true, cameraModel: snapshot.model ?? "相机",
                               format: snapshot.recordingFormat?.summary)
             transmitter.publishSnapshot(snapshot)
         } else {
@@ -601,11 +658,19 @@ enum MobileCinemaShowcase: String {
     }
 
     private func prepareShowcase() async {
-        guard let showcase, showcase.live, !showcase.media else { return }
+        guard demo || (showcase?.live == true && showcase?.media == false) else { return }
         let picture = Self.showcaseFrame(brightEdge: !tablet)
         fixture = picture
+        if aiSimulated, let picture {
+            aiAssistant.useShowcase(.mobile(frame: picture, open: showcase?.ai == true,
+                                            opacity: showcase == .iphoneM2AIMax ? 1 : 0.55))
+        }
         if let picture { scope.submit(picture, peaking: peakEnabled, tint: peakingColor.rgba) }
 
+        if demo, let url = Bundle.main.url(forResource: "request-8-declared-image", withExtension: "jpg"),
+           let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+            demoMenuFrame = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
         guard showcase == .phoneMenuGenie,
               let url = Bundle.main.url(forResource: "request-8-declared-image", withExtension: "jpg"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -623,7 +688,7 @@ enum MobileCinemaShowcase: String {
     }
 
     private func playOpening() {
-        guard showcase == nil, !inMonitor, bootPlayback == nil else { return }
+        guard !demo, showcase == nil, !inMonitor, bootPlayback == nil else { return }
         if listOpen { closeList() }
         bootPlayback = MobileCinemaBootPlayback(motion: reduceMotion ? .reduced : .cinematic,
                                                  startedAt: ProcessInfo.processInfo.systemUptime)
@@ -651,7 +716,7 @@ enum MobileCinemaShowcase: String {
                         connectionRow(transport: .cable, name: "DC-GH7", id: nil) {}
                         connectionRow(transport: .wifi, name: "DC-GH7", id: nil) {}
                     } else if let selected, selected.hasPrefix("usb-"), usb.phase == .connecting {
-                        connectionRow(transport: .cable, name: "DC-GH7", id: selected) {
+                        connectionRow(transport: .cable, name: MobileCinemaDemoLaunch.cameraName(usb.snapshot?.model ?? selectedCameraName), id: selected) {
                             selectConnection(selected) {}
                         }
                     } else if usb.devices.isEmpty && session.peers.isEmpty {
@@ -663,8 +728,9 @@ enum MobileCinemaShowcase: String {
                             VStack(spacing: 3) {
                                 ForEach(usb.devices) { device in
                                     let id = "usb-" + device.id
-                                    connectionRow(transport: .cable, name: device.name, id: id) {
+                                    connectionRow(transport: .cable, name: MobileCinemaDemoLaunch.cameraName(device.name), id: id) {
                                         selectConnection(id) {
+                                            selectedCameraName = device.name
                                             session.stopDiscovery()
                                             usb.connect(device)
                                         }
@@ -673,7 +739,7 @@ enum MobileCinemaShowcase: String {
                                 }
                                 ForEach(session.peers) { peer in
                                     let id = "wifi-" + peer.id.uuidString
-                                    connectionRow(transport: .wifi, name: peer.cameraModel ?? "DC-GH7", id: id) {
+                                    connectionRow(transport: .wifi, name: MobileCinemaDemoLaunch.cameraName(peer.cameraModel), id: id) {
                                         selectConnection(id) {
                                             usb.stopDiscovery()
                                             session.connect(peer.id)
@@ -699,9 +765,18 @@ enum MobileCinemaShowcase: String {
                 }
                 .buttonStyle(MobileCinemaButtonStyle())
                 .contextMenu {
+                    if let toggleDemo, MobileCinemaDemoLaunch.canEnter(usbIdle: usb.phase == .idle,
+                        wirelessActive: session.connectedPeer != nil, awaitingConnection: selected != nil) {
+                        Button {
+                            usb.stopDiscovery()
+                            session.stopDiscovery()
+                            toggleDemo()
+                        } label: { Label("无相机 UI 预览", systemImage: "rectangle.viewfinder") }
+                    }
                     Button { withAnimation(motion) { panel = .media } } label: {
                         Label("浏览本地素材", systemImage: "play.rectangle")
                     }
+                    Button("AI 副导设置", systemImage: "sparkles", action: openAISettings)
                     Button(action: playOpening) {
                         Label("重播开机动画", systemImage: "arrow.counterclockwise")
                     }
@@ -778,6 +853,7 @@ enum MobileCinemaShowcase: String {
     }
 
     private func disconnect() {
+        if demo { toggleDemo?(); return }
         if let transport = activeTransport, monitorVisible, panel != .media {
             waitingForOpticalDisconnect = transport
             startOpticalClose()
@@ -796,14 +872,23 @@ enum MobileCinemaShowcase: String {
         withAnimation(motion) { listOpen = false }
     }
 
-    @ViewBuilder private func monitor(layout: MobileCinemaLayout) -> some View {
-        if !monitorPresentation.showsChrome {
-            cleanMonitor(layout: layout).modifier(MobileMonitorInput(handleKey: handleMonitorKey))
-        } else if panel == .media {
-            localMedia(layout: layout)
-        } else {
-            cameraMonitor(layout: layout).modifier(MobileMonitorInput(handleKey: handleMonitorKey))
+    private func monitor(layout: MobileCinemaLayout) -> some View {
+        let workspaceTransition: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.985))
+        return ZStack {
+            if !monitorPresentation.showsChrome {
+                cleanMonitor(layout: layout)
+                    .modifier(MobileMonitorInput(handleKey: handleMonitorKey))
+                    .transition(.opacity)
+            } else if panel == .media {
+                localMedia(layout: layout).transition(workspaceTransition)
+            } else {
+                cameraMonitor(layout: layout)
+                    .modifier(MobileMonitorInput(handleKey: handleMonitorKey))
+                    .transition(workspaceTransition)
+            }
         }
+        .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: panel == .media)
+        .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: monitorPresentation.showsChrome)
     }
 
     private func handleMonitorKey(_ key: KeyPress) -> KeyPress.Result {
@@ -876,7 +961,7 @@ enum MobileCinemaShowcase: String {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 case .proxy:
-                    MobileProxyMediaRoom(recorder: recorder, showcase: showcase?.media == true, back: back)
+                    MobileProxyMediaRoom(recorder: recorder, showcase: demo || showcase?.media == true, back: back)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onDisappear { mediaSource = nil }
@@ -907,6 +992,7 @@ enum MobileCinemaShowcase: String {
                         CinemaOpticalRevealHUD(flight: opticalReveal.flight) { bezel }
                         ZStack {
                             viewfinder(layout: layout)
+                            if aiAssistant.enabled && allowsAI { aiOverlay(layout: layout) }
                             if !opticalClosing { panelOverlay }
                             if nearbyOpen {
                                 Color.clear.contentShape(Rectangle()).onTapGesture { dismissPopups() }
@@ -925,8 +1011,12 @@ enum MobileCinemaShowcase: String {
                     makeDock(layout: layout)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                makeActionRail(layout: layout)
-                CinemaOpticalRevealHUD(flight: opticalReveal.flight) { makeWorkspaceRail(layout: layout) }
+                if monitorPresentation.showsChrome {
+                    makeActionRail(layout: layout)
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                    CinemaOpticalRevealHUD(flight: opticalReveal.flight) { makeWorkspaceRail(layout: layout) }
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                }
             }
             .coordinateSpace(name: "mobile.monitor")
             .onPreferenceChange(MenuOutletPreference.self) { menuOutlet = $0 }
@@ -947,6 +1037,92 @@ enum MobileCinemaShowcase: String {
             .animation(motion, value: scopeExpanded)
             .animation(roleMotion, value: cameraMenu)
             .animation(roleMotion, value: nearbyOpen)
+    }
+
+    private var aiFrame: CGImage? { aiSimulated ? fixture : currentFrame }
+
+    private func toggleAI() {
+        guard allowsAI else { return }
+        if !aiAssistant.enabled {
+            closePanel()
+            dismissPopups()
+        }
+        withAnimation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring) {
+            aiAssistant.toggle(frame: aiFrame, context: aiContext)
+        }
+    }
+
+    private func openAISettings() {
+        aiAssistant.close()
+        aiSettings = true
+    }
+
+    private func aiOverlay(layout: MobileCinemaLayout) -> some View {
+        GeometryReader { area in
+            let size = frameSize == .zero ? aiFrame.map { CGSize(width: $0.width, height: $0.height) } ?? .zero : frameSize
+            MobileAIAssistantView(assistant: aiAssistant, imageRect: layout.fittedImage(in: area.size, frame: size),
+                canCapture: aiFrame != nil, refresh: {
+                    if allowsAI, let frame = aiFrame { aiAssistant.diagnose(frame, context: aiContext()) }
+                }, saveReference: {
+                    if allowsAI { aiAssistant.setReference(aiFrame) }
+                }, openSettings: openAISettings, canChange: canChangeAI, change: changeAI)
+        }
+        .transition(.opacity)
+    }
+
+    private func aiContext() -> GH7AISceneContext {
+        var metadata: [String: String] = [:]
+        metadata["机型"] = snapshot?.model
+        if let focalLength = snapshot?.workflow?.focalLengthMm { metadata["镜头焦段"] = "\(focalLength) mm" }
+        var values: [GH7AIParameter: [UInt32]] = [:]
+        for parameter in GH7AIParameter.allCases {
+            if let camera = parameter.cameraParameter, let value = aiValue(parameter) {
+                metadata[camera.title] = parameter.label(value)
+            }
+            values[parameter] = aiChoices(parameter)
+        }
+        return GH7AISceneContext(metadata: metadata, allowedValues: values)
+    }
+
+    private func aiValue(_ parameter: GH7AIParameter) -> UInt32? {
+        if parameter == .peaking { return peakEnabled ? 1 : 0 }
+        return parameter.cameraParameter.flatMap { snapshot?.parameters[$0.rawValue] }
+    }
+
+    private func aiChoices(_ parameter: GH7AIParameter) -> [UInt32] {
+        guard allowsAI else { return [] }
+        if parameter == .peaking { return [0, 1] }
+        guard let camera = parameter.cameraParameter else { return [] }
+        if demo { return demoSnapshot?.capabilities[camera.rawValue]?.choices ?? [] }
+        return activeTransport == .cable ? usb.verifiedExposureChoices(for: camera) : []
+    }
+
+    private func canChangeAI(_ item: GH7AIDiagnosisItem) -> Bool {
+        guard let adjustment = item.cameraAction, let current = aiValue(adjustment.parameter) else { return false }
+        let choices = aiChoices(adjustment.parameter)
+        if let receipt = aiAssistant.receipts[item.index] {
+            return current == receipt.adjustment.value && choices.contains(receipt.originalValue)
+        }
+        return current != adjustment.value && choices.contains(adjustment.value)
+    }
+
+    private func changeAI(_ item: GH7AIDiagnosisItem) {
+        guard canChangeAI(item), let adjustment = item.cameraAction, let original = aiValue(adjustment.parameter) else { return }
+        aiAssistant.change(item, original: original) { parameter, expected, value in
+            guard aiValue(parameter) == expected, aiChoices(parameter).contains(value) else { throw GH7AIError.staleAdjustment }
+            if parameter == .peaking { setPeaking(value == 1); return }
+            guard let camera = parameter.cameraParameter else { throw GH7AIError.unavailable }
+            if demo { applyDemo(.write(parameter: camera.rawValue, value: value)); return }
+            do {
+                try await usb.writeVerifiedExposure(camera, expected: expected, value: value)
+            } catch MobileVerifiedExposureError.stale {
+                throw GH7AIError.staleAdjustment
+            } catch MobileVerifiedExposureError.unconfirmed {
+                throw GH7AIError.unconfirmedWrite
+            } catch MobileVerifiedExposureError.unavailable {
+                throw GH7AIError.unavailable
+            }
+        }
     }
 
     private func dismissPopups() {
@@ -979,9 +1155,9 @@ enum MobileCinemaShowcase: String {
 
     private var batteryTint: Color {
         switch snapshot?.body.batteryPercent {
-        case let percent? where percent < 15: return .red.opacity(0.84)
-        case .some: return .green.opacity(0.71)
-        case .none: return showcase == nil ? .white.opacity(0.16) : .green.opacity(0.71)
+        case let percent? where percent < 15: return MobileCinemaGlass.red.opacity(0.84)
+        case .some: return .white.opacity(0.16)
+        case .none: return .white.opacity(0.08)
         }
     }
 
@@ -1151,12 +1327,23 @@ enum MobileCinemaShowcase: String {
         }
     }
 
+    private var demoFrame: CGImage? {
+        guard demo else { return nil }
+        if menuOpen { return demoMenuFrame ?? fixture }
+        guard magnified, let original = fixture, let focus = snapshot?.opticalFocus, focus.assist == .zoom else { return fixture }
+        let width = max(1, Int(CGFloat(original.width) / focus.zoomFactor))
+        let height = max(1, Int(CGFloat(original.height) / focus.zoomFactor))
+        let x = min(max(0, Int(magnifyPoint.x) * original.width / 1000 - width / 2), original.width - width)
+        let y = min(max(0, Int(magnifyPoint.y) * original.height / 1000 - height / 2), original.height - height)
+        return original.cropping(to: CGRect(x: x, y: y, width: width, height: height)) ?? original
+    }
+
     private func frameCanvas<Feed: MobileCinemaFrameSource>(_ feed: Feed, layout: MobileCinemaLayout) -> some View {
         TimelineView(.animation(paused: gateToken == nil || showcase != nil)) { _ in
             let gateFrame = showcase == .ipadFluidGate
                 ? Self.gateShowcase.frame(reduceMotion: reduceMotion)
                 : gate.sample(at: ProcessInfo.processInfo.systemUptime, reduceMotion: reduceMotion)
-            MobileLiveFrameCanvas(feed: feed, scope: scope, fallback: fixture, layout: layout,
+            MobileLiveFrameCanvas(feed: feed, scope: scope, fallback: demoFrame ?? fixture, layout: layout,
                                   opticalFlight: opticalReveal.flight,
                                   gateFrame: gateFrame, recording: recording != nil,
                                   guide: monitorPresentation.clean ? .off : guide,
@@ -1199,6 +1386,7 @@ enum MobileCinemaShowcase: String {
                     if send(.menu(false)) { menuIntent = MenuIntent(open: false) }
                     return false
                 }
+                if aiAssistant.enabled { aiAssistant.selected = nil }
                 if let panel, panel != .focus { closePanel(); return false }
                 guard !magnified, canWrite, let point = layout.focus(at: location, in: rect) else { return false }
                 if send(.touchAF(x: point.x, y: point.y)) { showFocus(at: location) }
@@ -1272,6 +1460,7 @@ enum MobileCinemaShowcase: String {
     }
 
     private func transportChanged(to transport: MobileCinemaTransport?) {
+        if !aiSimulated { aiAssistant.resetSession() }
         if let transport {
             waitingForOpticalDisconnect = nil
             if transport == .wifi { usb.stopDiscovery() }
@@ -1411,10 +1600,11 @@ enum MobileCinemaShowcase: String {
             peakingPanelOpen: panel == .peaking, focusActive: panel == .focus,
             canMagnify: canMagnify, magnified: magnified, toggleMagnification: toggleMagnification,
             recording: recording != nil, recordPending: recordIntent != nil, absorbed: absorbed,
-            peaking: peakEnabled, peakingTint: peakTint(peakingColor), haptics: !offline && showcase == nil,
+            peaking: peakEnabled, haptics: !offline && showcase == nil,
             blue: blue, recIdle: recIdle, recLive: recLive, redOrb: heroAnchor(.redOrb),
+            aiAvailable: allowsAI, aiActive: aiAssistant.enabled, toggleAI: toggleAI,
             cycleGuide: cycleGuide, openGuides: { openRailPanel(.workflow(.guides)) },
-            autofocus: { command(.afOneshot) }, focus: { openRailPanel(.focus) },
+            focus: { openRailPanel(.focus) },
             toggleRecording: toggleRecording, capturePhoto: capturePhoto, togglePeaking: togglePeaking,
             openPeaking: { openRailPanel(.peaking) }, toggleMenu: toggleCameraMenu)
     }
@@ -1456,7 +1646,7 @@ enum MobileCinemaShowcase: String {
 
     private func capturePhoto() {
         guard canWrite, !menuOpen, send(.capturePhoto) else { return }
-        if showcase == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        if !offline && showcase == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
         shutterID = UUID()
     }
 
@@ -1530,16 +1720,17 @@ enum MobileCinemaShowcase: String {
                     EmptyView()
                 }
             }
-            .frame(maxWidth: panel == .format ? (tablet ? 680 : 520) : 492)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panel == .format ? .center : .bottom)
-            .padding(.horizontal, 13).padding(.bottom, 9)
+            .frame(maxWidth: panel == .focus ? .infinity : (panel == .format ? (tablet ? 680 : 520) : 492))
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: panel == .focus ? .trailing : (panel == .format ? .center : .bottom))
+            .padding(.horizontal, panel == .focus ? 0 : 13).padding(.bottom, panel == .focus ? 0 : 9)
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12)))
         }
     }
 
     private func workflowPanel(_ drawer: GH7WorkflowDrawer) -> GH7WorkflowPanel {
         GH7WorkflowPanel(drawer: drawer, state: snapshot?.workflow, editable: canWrite && !menuOpen && recording == nil,
-            clockButtonTitle: "同步设备时间", restoreLUT: $restoreLUT, showLevel: $levelEnabled,
+            clockButtonTitle: "同步相机时间", restoreLUT: $restoreLUT, showLevel: $levelEnabled,
             swapAxes: $swapLevelAxes, flipRoll: $flipLevelRoll, flipPitch: $flipLevelPitch,
             guides: CinemaGuide.allCases.map(\.label), selectedGuide: guide.rawValue,
             chooseGuide: { if let selected = CinemaGuide(rawValue: $0) { guide = selected } },
@@ -1547,12 +1738,26 @@ enum MobileCinemaShowcase: String {
     }
 
     private var focusPanel: some View {
-        cinemaPopup(14) {
-            MobileCinemaFocusPanel(blue: blue, manualExpanded: showcase == .phoneCinemaMF || showcase == .iphoneLoupe,
-                                   autofocus: { command(.afOneshot) },
-                                   drive: { command(.focus($0.rawValue)) }, close: closePanel,
-                                   workflow: snapshot?.workflow, editable: canWrite && !menuOpen && recording == nil,
-                                   perform: { command(.workflow($0)) })
+        GeometryReader { viewport in
+            let local = demo || showcase == .ipadM1Focus || showcase == .phoneCinemaMF || showcase == .iphoneLoupe
+            MobileFocusRockerBar(focus: local ? demoFocus.state : usb.cinemaFocus,
+                viewportWidth: viewport.size.width,
+                electronicAvailable: local || activeTransport == .cable,
+                autofocusEnabled: canWrite && !menuOpen && !magnified,
+                autofocus: { command(.afOneshot) }, drive: { command(.focus($0.rawValue)) },
+                close: closePanel, workflow: snapshot?.workflow, perform: { command(.workflow($0)) },
+                dispatch: { action in
+                    if local {
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if action.interrupts(demoFocus.state) { demoFocus.cancelActiveMotion() }
+                        action.apply(to: &demoFocus, at: now)
+                        if case .scrub(let position) = action {
+                            demoFocus.confirm(position)
+                            _ = demoFocus.nextCommand(at: now)
+                        }
+                    } else { usb.changeCinemaFocus(action) }
+                })
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
     }
 
@@ -1569,6 +1774,7 @@ enum MobileCinemaShowcase: String {
     private var settingsPanel: some View {
         MobileCinemaSettingsPanel(recorder: recorder, peakingColor: peakingColor, blue: blue,
             keepScreenAwake: $keepScreenAwake, autoClearProxyOnExit: $autoClearProxyOnExit,
+            diagnostics: usb.diagnosticEntries, exitDemo: demo ? toggleDemo : nil, aiSettings: openAISettings,
             pickColor: selectPeakingColor, showFullscreen: toggleCleanFullscreen, dismiss: closePanel)
     }
 
@@ -1577,7 +1783,7 @@ enum MobileCinemaShowcase: String {
     }
 
     private func toggle(_ next: Panel) {
-        withAnimation(motion) { panel = GH7MonitorFeedback.toggledPanel(next, current: panel) }
+        withAnimation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring) { panel = GH7MonitorFeedback.toggledPanel(next, current: panel) }
     }
 
     private func openRailPanel(_ next: Panel) { toggle(next) }
@@ -1585,13 +1791,51 @@ enum MobileCinemaShowcase: String {
     private func closePanel() { withAnimation(motion) { panel = nil } }
 
     @discardableResult private func send(_ command: GH7WirelessCommand) -> Bool {
+        if demo { applyDemo(command); return true }
         guard showcase == nil, canWrite else { return false }
         if activeTransport == .cable { return usb.send(command) }
         return session.send(command)
     }
 
+    private func applyDemo(_ command: GH7WirelessCommand) {
+        guard var state = demoSnapshot else { return }
+        switch command {
+        case .write(let parameter, let value): state.parameters[parameter] = value
+        case .record(let active): state.recordingStart = active ? .now : nil
+        case .menu(let open): state.menu = open
+        case .opticalMagnifyStart: state.opticalMagnifyActive = true; state.opticalFocus = .init(ratioConfirmed: true)
+        case .opticalMagnifyEnd: state.opticalMagnifyActive = false; state.opticalFocus = nil
+        case .opticalMagnifyAssist(let assist, _, _): state.opticalFocus = .init(assist: assist, ratioConfirmed: true)
+        case .opticalMagnifyRatio(let direction):
+            if let focus = state.opticalFocus, let ratio = focus.estimate(direction) {
+                state.opticalFocus = .init(assist: focus.assist, ratioHundredths: ratio, ratioConfirmed: true)
+            }
+        case .workflow(.set(let parameter, let value)):
+            state.workflow?.values?[parameter.rawValue] = value
+            if parameter == .afMF { demoFocus.setManualFocusMode(value == 1) }
+        case .workflow(.syncClock(let clock)): state.workflow?.cameraClock = clock
+        case .setRecordingQuality(let id):
+            if let catalog = state.recordingCatalog, let entry = catalog.entries.first(where: { $0.id == id }) {
+                state.recordingCatalog = .init(currentFormatCode: catalog.currentFormatCode, currentQualityID: id,
+                    availableFormatCodes: catalog.availableFormatCodes, allowedQualityIDs: catalog.allowedQualityIDs, entries: catalog.entries)
+                state.recordingFormat = entry.recordingFormat
+            }
+        case .setRecordingFormat(let code):
+            if let catalog = state.recordingCatalog, catalog.availableFormatCodes.contains(code) {
+                state.recordingCatalog = .init(currentFormatCode: code, currentQualityID: catalog.currentQualityID,
+                    availableFormatCodes: catalog.availableFormatCodes, allowedQualityIDs: catalog.allowedQualityIDs, entries: catalog.entries)
+            }
+        case .setRecordingFrameRateFilter(let value):
+            if let filter = state.recordingFilter {
+                state.recordingFilter = .init(currentFrameRateRaw: value, allowedFrameRateRaws: filter.allowedFrameRateRaws)
+            }
+        default: break
+        }
+        demoSnapshot = state
+    }
+
     private func command(_ command: GH7WirelessCommand) {
-        guard showcase == nil else { return }
+        guard showcase == nil || demo else { return }
         guard send(command) else {
             showNotice("仅监看或相机暂未连接")
             return
@@ -1615,12 +1859,12 @@ enum MobileCinemaShowcase: String {
     }
 
     private func impact() {
-        if !tablet && showcase == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        if !tablet && !offline && showcase == nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     }
 
     private func showNotice(_ text: String, kind: GH7MonitorFeedback.Notice = .warning) {
         noticeTask?.cancel()
-        withAnimation(.easeOut(duration: 0.2)) { notice = text }
+        withAnimation(reduceMotion ? MobileCinemaGlass.fade : motion) { notice = MobileUserNotice.plain(text) }
         noticeTask = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(kind.duration)) } catch { return }
             withAnimation(.easeOut(duration: 0.2)) { notice = nil }
@@ -2040,16 +2284,22 @@ private struct MobileTransmitterPeerTile: View {
 }
 
 private struct MobileCinemaSettingsPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var diagnosticsOpen = false
     @ObservedObject var recorder: MobileProxyRecorder
     let peakingColor: MobilePeakingColor
     let blue: Color
     @Binding var keepScreenAwake: Bool
     @Binding var autoClearProxyOnExit: Bool
+    let diagnostics: [String]
+    let exitDemo: (() -> Void)?
+    let aiSettings: () -> Void
     let pickColor: (MobilePeakingColor) -> Void
     let showFullscreen: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Label("监看设置", systemImage: "gearshape").font(.system(size: 13, weight: .semibold))
@@ -2103,15 +2353,32 @@ private struct MobileCinemaSettingsPanel: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+            Button(action: aiSettings) {
+                Label("AI 副导设置", systemImage: "sparkles")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            if let exitDemo { Button("退出无相机 UI 预览", action: exitDemo) }
+            DisclosureGroup("高级 · 开发者诊断", isExpanded: $diagnosticsOpen) {
+                if diagnostics.isEmpty {
+                    Text("暂无会话日志").foregroundStyle(.secondary)
+                } else {
+                    Text(diagnostics.suffix(30).joined(separator: "\n"))
+                        .font(.system(size: 9, design: .monospaced)).textSelection(.enabled)
+                }
+            }
+            .font(.system(size: 11))
+            .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: diagnosticsOpen)
         }
         .tint(blue)
         .buttonStyle(MobileCinemaButtonStyle())
         .controlSize(.mini)
         .foregroundStyle(.white.opacity(0.91))
         .padding(11)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .background(Color(red: 0.04, green: 0.05, blue: 0.07).opacity(0.95), in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.15), lineWidth: 0.5) }
+        }
+        .frame(maxHeight: UIDevice.current.userInterfaceIdiom == .pad ? 360 : 235)
+        .mobileCinemaGlass(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func colorChip(_ color: MobilePeakingColor) -> some View {
@@ -2123,8 +2390,8 @@ private struct MobileCinemaSettingsPanel: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(tint.opacity(color == peakingColor ? 0.21 : 0.06), in: Capsule())
-        .overlay { Capsule().strokeBorder(tint.opacity(color == peakingColor ? 0.63 : 0.15), lineWidth: 0.5) }
+        .background(blue.opacity(color == peakingColor ? 0.28 : 0.06), in: Capsule())
+        .overlay { Capsule().strokeBorder(blue.opacity(color == peakingColor ? 0.65 : 0.15), lineWidth: 0.5) }
     }
 }
 
@@ -2232,13 +2499,16 @@ private struct MobileCinemaHUD: View {
     private var lens: GH7WorkflowReadout {
         GH7WorkflowReadout(title: "镜头",
             value: snapshot?.workflow?.focalLengthMm.flatMap { $0 > 0 ? "\($0)mm" : nil } ?? "--mm",
-            badge: snapshot?.workflow?.exTeleEnabled == true ? "1.4×" : nil,
-            compact: layout.compactHUD, action: { openWorkflow(.lens) })
+            compact: layout.compactHUD)
     }
 
-    private var tint: GH7WorkflowReadout {
-        GH7WorkflowReadout(title: "色调", value: snapshot?.workflow?.value(.wbGM).map(GH7WorkflowParameter.wbGM.label) ?? "—",
-            badge: nil, compact: layout.compactHUD, action: { openWorkflow(.tint) })
+    private var tint: some View {
+        Button { openWorkflow(.tint) } label: {
+            GH7WorkflowReadout(title: "色调",
+                value: snapshot?.workflow?.value(.wbGM).map(GH7WorkflowParameter.wbGM.label) ?? "—",
+                compact: layout.compactHUD)
+        }
+        .buttonStyle(.plain)
     }
 
     private var frameRate: MobileHUDDialButton {
@@ -2399,7 +2669,7 @@ private struct MobileHUDStatusBadges: View {
             HStack(spacing: layout.compactHUD ? 3 : 6) {
                 GH7LUTBadge(workflow: workflow, restored: restoredLUT, action: openLUT)
             if format?.isHLG == true { MobileHUDTag(label: "HLG", tint: .red) }
-            if format?.isRAW == true { MobileHUDTag(label: "RAW", tint: .yellow) }
+            if format?.isRAW == true { MobileHUDTag(label: "RAW", tint: blue) }
             if peakEnabled {
                 MobileHUDTag(label: "PK", tint: blue)
                     .accessibilityLabel("峰值对焦：\(peakingColor.rawValue)")
@@ -2622,67 +2892,6 @@ private struct MobileDockStorageCard: View {
     }
 }
 
-private struct MobileCinemaFocusPanel: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var manualExpanded: Bool
-    let blue: Color
-    let autofocus: () -> Void
-    let drive: (FocusDrive) -> Void
-    let close: () -> Void
-    let workflow: GH7WorkflowSnapshot?
-    let editable: Bool
-    let perform: (GH7WorkflowAction) -> Void
-
-    init(blue: Color, manualExpanded: Bool, autofocus: @escaping () -> Void,
-         drive: @escaping (FocusDrive) -> Void, close: @escaping () -> Void,
-         workflow: GH7WorkflowSnapshot?, editable: Bool, perform: @escaping (GH7WorkflowAction) -> Void) {
-        self.blue = blue
-        self._manualExpanded = State(initialValue: manualExpanded)
-        self.autofocus = autofocus
-        self.drive = drive
-        self.close = close
-        self.workflow = workflow
-        self.editable = editable
-        self.perform = perform
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            GH7WorkflowFocusControls(state: workflow, editable: editable, send: perform)
-            HStack(spacing: 6) {
-                key("AF-ON", tint: blue, action: autofocus)
-                Text("触摸对焦").font(.system(size: 10)).foregroundStyle(.white.opacity(0.62))
-                key(manualExpanded ? "MF ▴" : "MF ▾") {
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.8)) {
-                        manualExpanded.toggle()
-                    }
-                }
-                key("完成", action: close)
-            }
-            if manualExpanded || workflow?.value(.focusMode) == 3 || workflow?.value(.afMF) == 1 {
-                HStack(spacing: 5) {
-                    key("« 近") { drive(.nearFast) }
-                    key("‹ 微近") { drive(.nearSlow) }
-                    key("微远 ›") { drive(.farSlow) }
-                    key("远 »") { drive(.farFast) }
-                    key("STOP") { drive(.stop) }
-                }
-            }
-        }
-        .padding(10)
-    }
-
-    private func key(_ title: String, tint: Color = .white.opacity(0.08),
-                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .padding(.horizontal, 6).frame(minWidth: 44, minHeight: 44)
-                .background(tint, in: RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(MobileCinemaButtonStyle())
-    }
-}
-
 private struct MobileCinemaActionRail: View {
     let layout: MobileCinemaLayout
     let canWrite: Bool
@@ -2700,15 +2909,16 @@ private struct MobileCinemaActionRail: View {
     let recordPending: Bool
     let absorbed: Bool
     let peaking: Bool
-    let peakingTint: Color
     let haptics: Bool
     let blue: Color
     let recIdle: Color
     let recLive: Color
     let redOrb: MobileHeroAnchor
+    let aiAvailable: Bool
+    let aiActive: Bool
+    let toggleAI: () -> Void
     let cycleGuide: () -> Void
     let openGuides: () -> Void
-    let autofocus: () -> Void
     let focus: () -> Void
     let toggleRecording: () -> Void
     let capturePhoto: () -> Void
@@ -2718,116 +2928,101 @@ private struct MobileCinemaActionRail: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            CinemaRailPressButton(title: "构图参考线", hint: "轻点切换参考线，按住展开或收起构图参考线与水平仪",
-                panelTitle: guidePanelOpen ? "关闭构图参考线与水平仪" : "打开构图参考线与水平仪",
-                selected: guideActive, panelOpen: guidePanelOpen, ringColor: blue, haptics: haptics,
-                toggle: cycleGuide, openPanel: openGuides) {
-                Image(systemName: "grid").font(.system(size: layout.tablet ? 20 : 18, weight: .medium))
-                    .foregroundStyle(guideActive || guidePanelOpen ? blue : .white.opacity(0.85))
-                    .frame(maxWidth: .infinity).frame(height: 44)
+            VStack(spacing: layout.tablet ? 6 : 2) {
+                pressSlot("构图参考线", symbol: "grid", hint: "轻点切换参考线，按住打开参考线与水平仪",
+                          panel: "参考线与水平仪", active: guideActive, panelOpen: guidePanelOpen,
+                          tap: cycleGuide, hold: openGuides)
+                action("电影跟焦", symbol: "scope", enabled: !menuOpen, active: focusActive, run: focus)
+                action(magnified ? "退出传感器放大" : "4× 光学放大", symbol: "plus.magnifyingglass",
+                       enabled: canMagnify, active: magnified, run: toggleMagnification)
+                pressSlot("峰值对焦", symbol: "mountain.2", hint: "轻点切换峰值，按住打开设置",
+                          panel: "峰值对焦设置", active: peaking, panelOpen: peakingPanelOpen,
+                          tap: togglePeaking, hold: openPeaking)
             }
-            .padding(.horizontal, 2)
-            .mobileOpticalChrome()
-            CinemaRailPressButton(title: "单次对焦", hint: "轻点单次对焦，按住展开或收起对焦栏",
-                panelTitle: focusActive ? "关闭对焦栏" : "打开对焦栏", selected: false, panelOpen: focusActive,
-                ringColor: blue, haptics: haptics, toggle: autofocus, openPanel: focus) {
-                Text("AF").font(.system(size: 12, weight: .bold)).tracking(1)
-                    .foregroundStyle(focusActive ? blue : .white.opacity(canWrite && !menuOpen ? 0.85 : 0.28))
-                    .frame(maxWidth: .infinity).frame(height: 44)
-            }
-            .padding(.horizontal, 2)
-            .mobileOpticalChrome()
-            .disabled(!canWrite || menuOpen)
-            action(magnified ? "退出传感器放大" : "传感器 4×", title: "4×",
-                   enabled: canMagnify, active: magnified, run: toggleMagnification)
-                .mobileOpticalChrome()
-            Spacer(minLength: 5)
-            MobileCinemaRecordButton(tablet: layout.tablet, canWrite: canWrite,
-                isEnabled: canWrite && !menuOpen && !recordPending, recording: recording, absorbed: absorbed,
-                recIdle: recIdle, recLive: recLive, hero: redOrb, toggle: toggleRecording)
-            Spacer(minLength: 5)
-            action("拍摄照片", icon: "circle.circle", enabled: canWrite && !menuOpen, run: capturePhoto)
-                .mobileOpticalChrome()
-            CinemaRailPressButton(title: "峰值对焦", hint: "轻点开关峰值，按住展开或收起峰值对焦设置",
-                panelTitle: peakingPanelOpen ? "关闭峰值对焦设置" : "打开峰值对焦设置",
-                selected: peaking, panelOpen: peakingPanelOpen, ringColor: peakingTint, haptics: haptics,
-                toggle: togglePeaking, openPanel: openPeaking) {
-                CinemaPeakingMark(active: peaking, color: peakingTint)
-                    .frame(maxWidth: .infinity).frame(height: 44)
-            }
-            .padding(.horizontal, 2)
-            .mobileOpticalChrome()
-            action(menuShown ? "关闭机身菜单" : "打开机身菜单", icon: "list.bullet.rectangle",
-                   enabled: canWrite, active: menuShown && menuSupported, run: toggleMenu)
-                .mobileOpticalChrome()
-                .foregroundStyle(menuSupported ? Color.white : Color.gray)
-                .opacity(menuSupported ? 1 : 0.45)
-                .accessibilityHint(menuSupported ? "" : GH7MobileUSBSession.flowMenuNotice)
-                .background {
-                    GeometryReader { geometry in
-                        let rect = geometry.frame(in: .named("mobile.monitor"))
-                        Color.clear.preference(key: MenuOutletPreference.self, value: CGPoint(x: rect.midX, y: rect.midY))
-                    }
+            Spacer(minLength: 3)
+            VStack(spacing: 3) {
+                MobileCinemaRecordButton(tablet: layout.tablet, canWrite: canWrite,
+                    isEnabled: canWrite && !menuOpen && !recordPending, recording: recording, absorbed: absorbed,
+                    recIdle: recIdle, recLive: recLive, hero: redOrb, toggle: toggleRecording)
+                Button(action: capturePhoto) {
+                    Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.3)
+                        .overlay { Circle().fill(.white.opacity(0.84)).frame(width: 23, height: 23) }
+                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .buttonStyle(MobileCinemaButtonStyle())
+                .accessibilityLabel("拍摄照片").help("拍摄照片")
+                .disabled(!canWrite || menuOpen)
+                .mobileOpticalChrome()
+            }
+            Spacer(minLength: 3)
+            VStack(spacing: layout.tablet ? 6 : 2) {
+                action("AI 副导", symbol: "sparkles", enabled: aiAvailable, active: aiActive, run: toggleAI)
+                if menuSupported {
+                    action(menuShown ? "关闭机身菜单" : "打开机身菜单", symbol: "list.bullet.rectangle",
+                           enabled: canWrite, active: menuShown, run: toggleMenu)
+                        .background {
+                            GeometryReader { geometry in
+                                let rect = geometry.frame(in: .named("mobile.monitor"))
+                                Color.clear.preference(key: MenuOutletPreference.self,
+                                                       value: CGPoint(x: rect.midX, y: rect.midY))
+                            }
+                        }
+                }
+            }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, layout.tablet ? 5 : 2)
         .frame(width: layout.cameraRailWidth)
         .background(Color(red: 9 / 255, green: 12 / 255, blue: 18 / 255))
         .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.11)).frame(width: 0.5).allowsHitTesting(false) }
     }
 
-    private func action(_ label: String, icon: String? = nil, title: String = "",
-                        enabled: Bool = true, active: Bool = false,
-                        run: @escaping () -> Void) -> MobileCinemaRailButton {
-        MobileCinemaRailButton(label: label, icon: icon, title: title, tablet: layout.tablet,
-            enabled: enabled, active: active, blue: blue, action: run)
+    private func action(_ label: String, symbol: String, enabled: Bool = true, active: Bool = false,
+                        run: @escaping () -> Void) -> some View {
+        Button(action: run) { MobileGlassToolSlot(symbol: symbol, active: active) }
+            .buttonStyle(MobileCinemaButtonStyle())
+            .accessibilityLabel(label).help(label)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .disabled(!enabled)
+            .mobileOpticalChrome()
+    }
+
+    private func pressSlot(_ title: String, symbol: String, hint: String, panel: String, active: Bool,
+                           panelOpen: Bool, tap: @escaping () -> Void, hold: @escaping () -> Void) -> some View {
+        CinemaRailPressButton(title: title, hint: hint, panelTitle: (panelOpen ? "关闭" : "打开") + panel,
+            selected: active || panelOpen, ringColor: blue, haptics: haptics, toggle: tap, openPanel: hold) {
+            MobileGlassToolSlot(symbol: symbol, active: active || panelOpen)
+        }
+        .mobileOpticalChrome()
     }
 }
 
-private struct MobileCinemaRailButton: View {
-    let label: String
-    let icon: String?
-    let title: String
-    let tablet: Bool
-    let enabled: Bool
+private struct MobileGlassToolSlot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+    let symbol: String
     let active: Bool
-    let blue: Color
-    let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            let tint = !enabled ? Color.white.opacity(0.28) : active ? blue : .white.opacity(0.85)
-            Group {
-                if let icon { Image(systemName: icon).font(.system(size: tablet ? 16 : 14, weight: .medium)) }
-                else if title == "4×" {
-                    MobileCinemaRailMark(title: title, tint: tint, dot: active ? tint : .white.opacity(0.35))
-                } else { Text(title).font(.system(size: 11, weight: .semibold, design: .monospaced)) }
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(.white.opacity(enabled ? (active ? 1 : 0.68) : 0.34))
+            .frame(width: 40, height: 40)
+            .background {
+                if active || (hovered && enabled) {
+                    shape.fill(.clear)
+                        .mobileCinemaGlass(shape, tint: active ? MobileCinemaGlass.blue.opacity(0.48) : .clear,
+                                         shadow: false)
+                        .transition(.opacity)
+                }
             }
-            .foregroundStyle(tint)
-            .frame(maxWidth: .infinity).frame(height: 44)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-        }
-        .buttonStyle(MobileCinemaButtonStyle())
-        .accessibilityLabel(label)
-        .help(label)
-        .disabled(!enabled)
-    }
-}
-
-private struct MobileCinemaRailMark: View {
-    let title: String
-    let tint: Color
-    let dot: Color
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .padding(.horizontal, 5).padding(.vertical, 3)
-                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(tint) }
-            Circle().fill(dot).frame(width: 4, height: 4)
-        }
-        .foregroundStyle(tint)
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: active)
+            .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: hovered)
     }
 }
 
@@ -2846,13 +3041,13 @@ private struct MobileCinemaRecordButton: View {
     var body: some View {
         Button(action: toggle) {
             ZStack {
-                Circle().strokeBorder(.white.opacity(canWrite ? 0.93 : 0.39), lineWidth: 1.5)
-                    .frame(width: tablet ? 39 : 36)
+                Circle().strokeBorder(recLive.opacity(canWrite ? 1 : 0.39), lineWidth: 1.6)
+                    .frame(width: 44, height: 44)
                     .shadow(color: absorbed ? recLive.opacity(0.9) : .clear, radius: 10)
                     .overlay { Circle().strokeBorder(recLive.opacity(absorbed ? 0.84 : 0), lineWidth: 2) }
                     .mobileOpticalChrome()
                 RoundedRectangle(cornerRadius: recording ? 4 : 18)
-                    .fill(recording ? recLive : recIdle)
+                    .fill(recLive)
                     .frame(width: recording ? 17 : 25, height: recording ? 17 : 25)
                     .modifier(hero)
             }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MobileRecordingFormatPicker: View, Equatable {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: MobileFormatPanelState
     let tablet: Bool
     let writable: Bool
@@ -64,21 +65,10 @@ struct MobileRecordingFormatPicker: View, Equatable {
                 .padding(.vertical, tablet ? 8 : 2)
         }
         .frame(maxWidth: .infinity)
-        .background {
-            shape.fill(.regularMaterial)
-                .overlay {
-                    shape.fill(
-                        LinearGradient(colors: [
-                            Color(red: 14 / 255, green: 18 / 255, blue: 25 / 255).opacity(0.96),
-                            Color(red: 6 / 255, green: 8 / 255, blue: 12 / 255).opacity(0.98)
-                        ], startPoint: .top, endPoint: .bottom)
-                    )
-                }
-                .onTapGesture {}
-        }
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(.white.opacity(0.15)).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(0.7), radius: 24, y: 16)
+        .mobileCinemaGlass(shape)
+        .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: state)
+        .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: selection.resolution)
+        .animation(reduceMotion ? MobileCinemaGlass.fade : MobileCinemaGlass.spring, value: selection.rateRaw)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recording-format-sheet")
         .onChange(of: scope, initial: true) { previous, current in

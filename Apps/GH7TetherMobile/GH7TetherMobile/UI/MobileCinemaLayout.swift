@@ -415,3 +415,23 @@ enum MobileMonitorKey: String {
         }
     }
 }
+
+
+enum MobileCinemaDemoLaunch {
+    static func requested(arguments: [String], environment: [String: String]) -> Bool {
+        arguments.contains("--demo") || environment["GH7_CONTROL_DEMO"] == "1"
+    }
+    static func canEnter(usbIdle: Bool, wirelessActive: Bool, awaitingConnection: Bool) -> Bool {
+        usbIdle && !wirelessActive && !awaitingConnection
+    }
+
+    static func cameraName(_ value: String?) -> String {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+              !["LUMIX", "PANASONIC", "PANASONIC LUMIX"].contains(value.uppercased()) else { return "相机" }
+        if let model = value.range(of: #"\bDC-[A-Z0-9]+(?:-[A-Z0-9]+)*\b"#,
+                                   options: [.regularExpression, .caseInsensitive]) {
+            return value[model].uppercased()
+        }
+        return value
+    }
+}

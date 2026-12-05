@@ -36,13 +36,7 @@ private struct MobileCinemaBootSplashView: View {
                     .position(x: cx, y: cy + 16 * unit)
                     .opacity(frame.motion == .reduced ? frame.wordmark : 1)
 
-                Text(verbatim: "DC-GH7  ·  CINEMA TETHER")
-                    .font(.system(size: 10.5 * unit, weight: .medium, design: .monospaced))
-                    .tracking(2.75 * unit)
-                    .foregroundStyle(BootPalette.caption)
-                    .fixedSize()
-                    .position(x: cx, y: cy + 33 * unit)
-                    .opacity(frame.caption)
+
             }
             .compositingGroup()
         }
@@ -296,7 +290,7 @@ struct MobileCinemaStandbyBootSurface: View {
 
     private func controls(in size: CGSize) -> some View {
         let unit = min(size.width / 720, size.height / 370)
-        let desiredTop = size.height / 2 + 33 * unit + 29
+        let desiredTop = size.height / 2 + 16 * unit + 18
         let reservedHeight: CGFloat = expanded ? 154 : 50
         let top = min(desiredTop, max(0, size.height - reservedHeight))
         return connections
